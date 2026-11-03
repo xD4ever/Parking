@@ -1,4 +1,8 @@
 package com.parking.modele.reservation;
 
 // Responsable : Mohamed
-public enum StatutReservation { }
+public enum StatutReservation {
+    EN_ATTENTE,
+    CONFIRMEE,
+    ANNULEE
+}
