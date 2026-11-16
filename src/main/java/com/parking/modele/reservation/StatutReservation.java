@@ -4,5 +4,6 @@ package com.parking.modele.reservation;
 public enum StatutReservation {
     EN_ATTENTE,
     CONFIRMEE,
+    TERMINEE,
     ANNULEE
 }

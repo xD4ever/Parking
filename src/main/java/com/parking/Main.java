@@ -1,11 +1,23 @@
 package com.parking;
 
-import com.parking.ui.MenuConsole;
+import com.parking.ui.gui.GareoMainFrame;
 
-// Responsable : équipe
+import javax.swing.*;
+
 public class Main {
     public static void main(String[] args) {
-        MenuConsole menu = new MenuConsole();
-        menu.demarrer();
+        // Enable anti-aliasing for text and 2D graphics
+        System.setProperty("awt.useSystemAAFontSettings", "on");
+        System.setProperty("swing.aatext", "true");
+
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception ignored) {
+        }
+
+        SwingUtilities.invokeLater(() -> {
+            GareoMainFrame app = new GareoMainFrame();
+            app.setVisible(true);
+        });
     }
 }
