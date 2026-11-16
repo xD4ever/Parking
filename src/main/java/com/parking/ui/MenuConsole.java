@@ -7,7 +7,10 @@ import com.parking.modele.parking.PlaceParking;
 import com.parking.modele.parking.TypePlace;
 import com.parking.modele.reservation.Reservation;
 import com.parking.modele.utilisateur.*;
+import com.parking.modele.parking.Parking;
 import com.parking.service.AuthService;
+import com.parking.service.CompteService;
+import com.parking.service.LoueurService;
 import com.parking.service.RechercheService;
 import com.parking.service.ReservationService;
 
@@ -36,6 +39,9 @@ public class MenuConsole {
         this.placeParkingDAO = new PlaceParkingDAO();
         this.reservationDAO = new ReservationDAO();
     }
+
+    private final CompteService compteService = new CompteService();
+    private final LoueurService loueurService = new LoueurService();
 
     public void demarrer() {
         boolean continuer = true;
@@ -70,8 +76,10 @@ public class MenuConsole {
         System.out.print("Mot de passe : ");
         String mdp = scanner.nextLine().trim();
 
-        Utilisateur user = authService.connexion(email, mdp);
-        if (user == null) {
+        Utilisateur user;
+        try {
+            user = authService.connexion(email, mdp);
+        } catch (Exception e) {
             System.out.println("Identifiants incorrects.");
             return;
         }
@@ -283,11 +291,11 @@ public class MenuConsole {
         if ("2".equals(t)) type = TypeVehicule.ELECTRIQUE;
         else if ("3".equals(t)) type = TypeVehicule.CAMION;
 
-        Vehicule v = new Vehicule(immat, marque, modele, type, conducteur);
-        if (vehiculeDAO.creer(v)) {
+        try {
+            compteService.ajouterVehicule(conducteur, immat, marque, modele, type);
             System.out.println("Véhicule ajouté avec succès !");
-        } else {
-            System.out.println("Erreur lors de l'ajout du véhicule.");
+        } catch (Exception e) {
+            System.out.println("Erreur lors de l'ajout du véhicule : " + e.getMessage());
         }
     }
 
@@ -303,11 +311,17 @@ public class MenuConsole {
         System.out.print("Tarif horaire (€) : ");
         double tarif = Double.parseDouble(scanner.nextLine().trim());
 
-        PlaceParking place = new PlaceParking(0, num, type, tarif, true, null, loueur);
-        if (placeParkingDAO.creer(place)) {
-            System.out.println("Place publiée avec succès (ID: " + place.getIdPlace() + ") !");
-        } else {
-            System.out.println("Erreur lors de la publication de la place.");
+        System.out.print("Nom du parking : ");
+        String nomParking = scanner.nextLine().trim();
+        System.out.print("Adresse du parking : ");
+        String adresse = scanner.nextLine().trim();
+
+        try {
+            Parking parking = new Parking(0, nomParking, adresse, 0, 0);
+            PlaceParking place = loueurService.creerPlace(loueur, null, parking, num, type, tarif);
+            System.out.println("Place publiée (ID: " + place.getIdPlace() + "), en attente de validation par un administrateur.");
+        } catch (Exception e) {
+            System.out.println("Erreur lors de la publication de la place : " + e.getMessage());
         }
     }
 }

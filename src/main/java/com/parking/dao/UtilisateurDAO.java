@@ -3,139 +3,124 @@ package com.parking.dao;
 import com.parking.modele.utilisateur.Administrateur;
 import com.parking.modele.utilisateur.Loueur;
 import com.parking.modele.utilisateur.Utilisateur;
+import com.parking.util.Conversion;
 
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 
-// Responsable : Youssef
+/**
+ * Accès à la table UTILISATEUR (JDBC + PreparedStatement uniquement).
+ * Responsable : Youssef
+ */
 public class UtilisateurDAO {
 
-    public Utilisateur trouverParId(int id) {
+    public Utilisateur trouverParId(Connection conn, int id) throws SQLException {
         String sql = "SELECT * FROM UTILISATEUR WHERE id_utilisateur = ?";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapperUtilisateur(rs);
-                }
+                return rs.next() ? mapper(rs) : null;
             }
-        } catch (SQLException e) {
-            System.err.println("Erreur UtilisateurDAO.trouverParId : " + e.getMessage());
         }
-        return null;
     }
 
-    public Utilisateur trouverParEmail(String email) {
+    public Utilisateur trouverParEmail(Connection conn, String email) throws SQLException {
         String sql = "SELECT * FROM UTILISATEUR WHERE email = ?";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, email);
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapperUtilisateur(rs);
-                }
+                return rs.next() ? mapper(rs) : null;
             }
-        } catch (SQLException e) {
-            System.err.println("Erreur UtilisateurDAO.trouverParEmail : " + e.getMessage());
         }
-        return null;
     }
 
-    public boolean creer(Utilisateur utilisateur) {
-        String sql = "INSERT INTO UTILISATEUR (nom, prenom, email, mot_de_passe_hache, telephone, date_inscription, role, revenus_totaux) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, utilisateur.getNom());
-            ps.setString(2, utilisateur.getPrenom());
-            ps.setString(3, utilisateur.getEmail());
-            ps.setString(4, utilisateur.getMotDePasseHache());
-            ps.setString(5, utilisateur.getTelephone());
-            ps.setTimestamp(6, Timestamp.valueOf(utilisateur.getDateInscription()));
-            ps.setString(7, utilisateur.getRole());
-
-            double revenus = (utilisateur instanceof Loueur) ? ((Loueur) utilisateur).getRevenusTotaux() : 0.0;
-            ps.setDouble(8, revenus);
-
-            int affected = ps.executeUpdate();
-            if (affected > 0) {
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    if (keys.next()) {
-                        utilisateur.setIdUtilisateur(keys.getInt(1));
-                    }
-                }
-                return true;
+    public void creer(Connection conn, Utilisateur u) throws SQLException {
+        String sql = "INSERT INTO UTILISATEUR (nom, prenom, email, mot_de_passe_hache, telephone, role) "
+                + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id_utilisateur, date_inscription";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, u.getNom());
+            ps.setString(2, u.getPrenom());
+            ps.setString(3, u.getEmail());
+            ps.setString(4, u.getMotDePasseHache());
+            ps.setString(5, u.getTelephone());
+            ps.setString(6, u.getRole());
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                u.setIdUtilisateur(rs.getInt("id_utilisateur"));
+                u.setDateInscription(Conversion.lireDate(rs, "date_inscription"));
             }
-        } catch (SQLException e) {
-            System.err.println("Erreur UtilisateurDAO.creer : " + e.getMessage());
         }
-        return false;
     }
 
-    public boolean mettreAJour(Utilisateur utilisateur) {
-        String sql = "UPDATE UTILISATEUR SET nom = ?, prenom = ?, email = ?, telephone = ?, role = ?, revenus_totaux = ? WHERE id_utilisateur = ?";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, utilisateur.getNom());
-            ps.setString(2, utilisateur.getPrenom());
-            ps.setString(3, utilisateur.getEmail());
-            ps.setString(4, utilisateur.getTelephone());
-            ps.setString(5, utilisateur.getRole());
-            double revenus = (utilisateur instanceof Loueur) ? ((Loueur) utilisateur).getRevenusTotaux() : 0.0;
-            ps.setDouble(6, revenus);
-            ps.setInt(7, utilisateur.getIdUtilisateur());
-            return ps.executeUpdate() > 0;
-        } catch (SQLException e) {
-            System.err.println("Erreur UtilisateurDAO.mettreAJour : " + e.getMessage());
+    public void changerRole(Connection conn, int idUtilisateur, String role) throws SQLException {
+        String sql = "UPDATE UTILISATEUR SET role = ? WHERE id_utilisateur = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, role);
+            ps.setInt(2, idUtilisateur);
+            ps.executeUpdate();
         }
-        return false;
     }
 
-    public boolean supprimer(int id) {
+    /** Ajoute (ou retire si négatif) un montant aux revenus du loueur, de façon atomique. */
+    public void ajouterRevenus(Connection conn, int idLoueur, double euros) throws SQLException {
+        String sql = "UPDATE UTILISATEUR SET revenus_totaux = GREATEST(0, revenus_totaux + ?) WHERE id_utilisateur = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBigDecimal(1, Conversion.versNumeric(euros));
+            ps.setInt(2, idLoueur);
+            ps.executeUpdate();
+        }
+    }
+
+    public boolean supprimer(Connection conn, int id) throws SQLException {
         String sql = "DELETE FROM UTILISATEUR WHERE id_utilisateur = ?";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             return ps.executeUpdate() > 0;
-        } catch (SQLException e) {
-            System.err.println("Erreur UtilisateurDAO.supprimer : " + e.getMessage());
         }
-        return false;
     }
 
-    public List<Utilisateur> trouverTous() {
+    public List<Utilisateur> lister(Connection conn, int limite, int decalage) throws SQLException {
+        String sql = "SELECT * FROM UTILISATEUR ORDER BY id_utilisateur LIMIT ? OFFSET ?";
         List<Utilisateur> liste = new ArrayList<>();
-        String sql = "SELECT * FROM UTILISATEUR";
-        try (Connection conn = ConnexionBD.getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
-            while (rs.next()) {
-                liste.add(mapperUtilisateur(rs));
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, limite);
+            ps.setInt(2, decalage);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    liste.add(mapper(rs));
+                }
             }
-        } catch (SQLException e) {
-            System.err.println("Erreur UtilisateurDAO.trouverTous : " + e.getMessage());
         }
         return liste;
     }
 
-    private Utilisateur mapperUtilisateur(ResultSet rs) throws SQLException {
-        String role = rs.getString("role");
+    public int compter(Connection conn) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM UTILISATEUR");
+             ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
+    /** Recrée le bon objet Java selon la colonne role (héritage en table unique). */
+    private Utilisateur mapper(ResultSet rs) throws SQLException {
         int id = rs.getInt("id_utilisateur");
         String nom = rs.getString("nom");
         String prenom = rs.getString("prenom");
         String email = rs.getString("email");
-        String mdp = rs.getString("mot_de_passe_hache");
+        String hache = rs.getString("mot_de_passe_hache");
         String tel = rs.getString("telephone");
-        Timestamp ts = rs.getTimestamp("date_inscription");
-        double revenus = rs.getDouble("revenus_totaux");
+        var date = Conversion.lireDate(rs, "date_inscription");
+        String role = rs.getString("role");
 
-        if ("LOUEUR".equalsIgnoreCase(role)) {
-            return new Loueur(id, nom, prenom, email, mdp, tel, ts != null ? ts.toLocalDateTime() : null, revenus);
-        } else if ("ADMIN".equalsIgnoreCase(role)) {
-            return new Administrateur(id, nom, prenom, email, mdp, tel, ts != null ? ts.toLocalDateTime() : null);
-        } else {
-            return new Utilisateur(id, nom, prenom, email, mdp, tel, ts != null ? ts.toLocalDateTime() : null, role);
+        switch (role) {
+            case "LOUEUR":
+                return new Loueur(id, nom, prenom, email, hache, tel, date, rs.getDouble("revenus_totaux"));
+            case "ADMIN":
+                return new Administrateur(id, nom, prenom, email, hache, tel, date);
+            default:
+                return new Utilisateur(id, nom, prenom, email, hache, tel, date, role);
         }
     }
 }

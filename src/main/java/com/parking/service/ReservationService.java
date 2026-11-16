@@ -1,134 +1,237 @@
 package com.parking.service;
 
 import com.parking.dao.*;
+import com.parking.modele.parking.Disponibilite;
 import com.parking.modele.parking.PlaceParking;
+import com.parking.modele.reservation.ModePaiement;
 import com.parking.modele.reservation.Paiement;
 import com.parking.modele.reservation.Reservation;
 import com.parking.modele.reservation.StatutReservation;
-import com.parking.modele.utilisateur.Loueur;
 import com.parking.modele.utilisateur.Utilisateur;
 import com.parking.modele.utilisateur.Vehicule;
+import com.parking.util.Conversion;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
-// Responsable : Mohamed
+/**
+ * Réservation, paiement et annulation (cahier des charges 2.3.4, séquence 4, section 6.2).
+ * Responsable : Mohamed
+ */
 public class ReservationService {
-    private final ReservationDAO reservationDAO;
-    private final PaiementDAO paiementDAO;
-    private final UtilisateurDAO utilisateurDAO;
-    private final PlaceParkingDAO placeParkingDAO;
+
+    /** Résultat d'un paiement : accepté ou non, et la réservation à jour. */
+    public record ResultatPaiement(boolean accepte, Reservation reservation) {
+    }
+
+    private final PlaceParkingDAO placeDAO = new PlaceParkingDAO();
+    private final VehiculeDAO vehiculeDAO = new VehiculeDAO();
+    private final DisponibiliteDAO disponibiliteDAO = new DisponibiliteDAO();
+    private final ReservationDAO reservationDAO = new ReservationDAO();
+    private final PaiementDAO paiementDAO = new PaiementDAO();
+    private final UtilisateurDAO utilisateurDAO = new UtilisateurDAO();
+    private final BanqueSimulee banque;
+    private final int minutesAttente;
+    private final int dureeMaxHeures;
 
     public ReservationService() {
-        this.reservationDAO = new ReservationDAO();
-        this.paiementDAO = new PaiementDAO();
-        this.utilisateurDAO = new UtilisateurDAO();
-        this.placeParkingDAO = new PlaceParkingDAO();
+        this(new BanqueSimulee(BanqueSimulee.Mode.ACCEPTER), 15, 720);
     }
 
-    public ReservationService(ReservationDAO reservationDAO, PaiementDAO paiementDAO, UtilisateurDAO utilisateurDAO, PlaceParkingDAO placeParkingDAO) {
-        this.reservationDAO = reservationDAO;
-        this.paiementDAO = paiementDAO;
-        this.utilisateurDAO = utilisateurDAO;
-        this.placeParkingDAO = placeParkingDAO;
+    public ReservationService(BanqueSimulee banque, int minutesAttente, int dureeMaxHeures) {
+        this.banque = banque;
+        this.minutesAttente = minutesAttente;
+        this.dureeMaxHeures = dureeMaxHeures;
     }
 
-    public Reservation reserver(Utilisateur conducteur, Vehicule vehicule, PlaceParking place, LocalDateTime debut, LocalDateTime fin, String modePaiement) {
-        if (conducteur == null || vehicule == null || place == null || debut == null || fin == null || !fin.isAfter(debut)) {
-            throw new IllegalArgumentException("Paramètres de réservation invalides");
+    /**
+     * Crée une réservation EN_ATTENTE, sans risque de double réservation :
+     *  - une seule transaction en isolation SERIALIZABLE ;
+     *  - la place est verrouillée (SELECT ... FOR UPDATE) puis on vérifie le créneau ;
+     *  - en cas de conflit : rollback et erreur 409 avec l'état à jour de la place.
+     * La contrainte d'exclusion GiST de la base protège aussi en dernier recours.
+     */
+    public Reservation creer(Utilisateur conducteur, int idPlace, String immatriculation,
+                             LocalDateTime debut, int dureeHeures) {
+        if (debut == null) {
+            throw ErreurMetier.invalide("PARAMETRE_INVALIDE", "La date de début est obligatoire");
         }
-
-        if (!vehicule.estCompatible(place)) {
-            throw new IllegalArgumentException("Le véhicule n'est pas compatible avec cette place de parking");
+        if (dureeHeures < 1 || dureeHeures > dureeMaxHeures) {
+            throw ErreurMetier.invalide("DUREE_INVALIDE", "La durée doit être comprise entre 1 et " + dureeMaxHeures + " heures");
         }
-
-        long heures = Duration.between(debut, fin).toHours();
-        if (heures <= 0) {
-            heures = 1;
+        if (debut.isBefore(Conversion.maintenant().minusMinutes(15))) {
+            throw ErreurMetier.regle("DATE_PASSEE", "On ne peut pas réserver dans le passé");
         }
-        double prixTotal = place.calculerPrix((int) heures);
+        LocalDateTime fin = debut.plusHours(dureeHeures);
+        String immat = CompteService.normaliser(immatriculation);
 
-        Reservation reservation = new Reservation(0, debut, fin, StatutReservation.EN_ATTENTE, prixTotal, conducteur, vehicule, place);
+        // Libère d'abord les réservations EN_ATTENTE jamais payées (transaction courte et séparée)
+        ConnexionBD.avec(conn -> reservationDAO.expirerAttentes(conn, minutesAttente));
 
-        // Gestion de la transaction et du contrôle de concurrence
-        Connection conn = null;
         try {
-            conn = ConnexionBD.getConnection();
-            conn.setAutoCommit(false);
-
-            // Vérifier s'il y a un conflit avec verrouillage pessimiste
-            if (reservationDAO.existeChevauchement(place.getIdPlace(), debut, fin, conn)) {
-                conn.rollback();
-                throw new IllegalStateException("La place est déjà réservée pour ce créneau horaire");
-            }
-
-            // Créer la réservation au statut EN_ATTENTE
-            if (!reservationDAO.creer(reservation, conn)) {
-                conn.rollback();
-                return null;
-            }
-
-            // Effectuer le paiement
-            Paiement paiement = new Paiement(0, prixTotal, LocalDateTime.now(), modePaiement != null ? modePaiement : "CARTE_BANCAIRE", reservation);
-            if (!paiement.effectuer() || !paiementDAO.creer(paiement, conn)) {
-                conn.rollback();
-                throw new IllegalStateException("Échec du paiement");
-            }
-
-            // Confirmer la réservation
-            reservation.setStatut(StatutReservation.CONFIRMEE);
-            reservation.setPaiement(paiement);
-            reservationDAO.mettreAJourStatut(reservation.getIdReservation(), StatutReservation.CONFIRMEE, conn);
-
-            // Mettre à jour les revenus du loueur si applicable
-            if (place.getLoueur() != null) {
-                Utilisateur loueur = utilisateurDAO.trouverParId(place.getLoueur().getIdUtilisateur());
-                if (loueur instanceof Loueur) {
-                    ((Loueur) loueur).ajouterRevenus(prixTotal);
-                    utilisateurDAO.mettreAJour(loueur);
+            return ConnexionBD.enTransaction(conn -> {
+                // 1. Verrou sur la place : les demandes concurrentes pour cette place attendent ici
+                PlaceParking place = placeDAO.verrouiller(conn, idPlace);
+                if (place == null) {
+                    throw ErreurMetier.introuvable("PLACE_INTROUVABLE", "Place introuvable");
                 }
-            }
+                if (!place.estReservable()) {
+                    throw ErreurMetier.regle("PLACE_INDISPONIBLE", "Cette place n'est pas proposée à la location");
+                }
 
-            conn.commit();
-            return reservation;
-        } catch (SQLException | IllegalStateException e) {
-            if (conn != null) {
-                try {
-                    conn.rollback();
-                } catch (SQLException ex) {
-                    System.err.println("Erreur de rollback : " + ex.getMessage());
+                // 2. Le véhicule doit appartenir au conducteur et être compatible avec la place
+                Vehicule vehicule = vehiculeDAO.trouverParImmatriculation(conn, immat);
+                if (vehicule == null || vehicule.getProprietaire().getIdUtilisateur() != conducteur.getIdUtilisateur()) {
+                    throw ErreurMetier.introuvable("VEHICULE_INTROUVABLE", "Véhicule introuvable dans votre compte");
                 }
-            }
-            throw new RuntimeException("Erreur lors de la réservation : " + e.getMessage(), e);
-        } finally {
-            if (conn != null) {
-                try {
-                    conn.setAutoCommit(true);
-                    conn.close();
-                } catch (SQLException e) {
-                    System.err.println("Erreur de fermeture de connexion : " + e.getMessage());
+                if (!vehicule.estCompatible(place)) {
+                    throw ErreurMetier.regle("VEHICULE_INCOMPATIBLE",
+                            "Un véhicule " + vehicule.getTypeVehicule() + " ne peut pas occuper une place " + place.getTypePlace());
                 }
+
+                // 3. Le loueur doit avoir ouvert la place sur tout le créneau
+                List<Disponibilite> dispos = disponibiliteDAO.trouverParPlace(conn, idPlace);
+                if (!Disponibilite.couvrent(dispos, debut, fin)) {
+                    throw ErreurMetier.regle("HORS_DISPONIBILITE", "La place n'est pas ouverte sur tout ce créneau");
+                }
+
+                // 4. Créneau déjà pris ? (SELECT ... FOR UPDATE)
+                if (!reservationDAO.verrouillerChevauchementsPlace(conn, idPlace, debut, fin).isEmpty()) {
+                    throw conflitPlace(conn, idPlace);
+                }
+                // 5. Le véhicule est-il déjà réservé ailleurs sur ce créneau ?
+                if (!reservationDAO.verrouillerChevauchementsVehicule(conn, immat, debut, fin).isEmpty()) {
+                    throw ErreurMetier.conflit("VEHICULE_DEJA_RESERVE",
+                            "Ce véhicule a déjà une réservation qui chevauche ce créneau", null);
+                }
+
+                // 6. Prix = tarif horaire x nombre d'heures, puis insertion EN_ATTENTE
+                long prixCentimes = Conversion.versCentimes(place.getTarifHoraire()) * dureeHeures;
+                Reservation r = new Reservation(0, debut, fin, StatutReservation.EN_ATTENTE,
+                        Conversion.versEuros(prixCentimes), conducteur, vehicule, place);
+                reservationDAO.creer(conn, r);
+                return reservationDAO.trouverParId(conn, r.getIdReservation());
+            });
+        } catch (DAOException e) {
+            // 23P01 = contrainte d'exclusion, 40001 = conflit de sérialisation : quelqu'un a réservé en même temps
+            if ("23P01".equals(e.getSqlState()) && e.getMessage().contains("excl_reservation_vehicule")) {
+                throw ErreurMetier.conflit("VEHICULE_DEJA_RESERVE",
+                        "Ce véhicule a déjà une réservation qui chevauche ce créneau", null);
             }
+            if ("23P01".equals(e.getSqlState()) || "40001".equals(e.getSqlState())) {
+                throw ConnexionBD.avec(conn -> conflitPlace(conn, idPlace));
+            }
+            throw e;
         }
     }
 
-    public boolean annulerReservation(int idReservation) {
-        Reservation reservation = reservationDAO.trouverParId(idReservation);
-        if (reservation == null) {
-            return false;
-        }
+    /**
+     * Paiement d'une réservation EN_ATTENTE via la banque simulée.
+     * Accepté : CONFIRMEE + revenus du loueur. Refusé : ANNULEE, la place redevient libre.
+     */
+    public ResultatPaiement payer(Utilisateur conducteur, int idReservation, String modePaiement) {
+        String mode = verifierModePaiement(modePaiement);
+        ConnexionBD.avec(conn -> reservationDAO.expirerAttentes(conn, minutesAttente));
 
-        reservation.annuler();
-        boolean succes = reservationDAO.mettreAJourStatut(idReservation, StatutReservation.ANNULEE);
-        if (succes) {
-            Paiement paiement = paiementDAO.trouverParReservation(idReservation);
-            if (paiement != null) {
-                paiement.rembourser();
+        return ConnexionBD.enTransaction(conn -> {
+            Reservation r = reservationAMoi(conn, conducteur, idReservation, true);
+            if (r.getStatut() != StatutReservation.EN_ATTENTE) {
+                throw ErreurMetier.conflit("STATUT_INVALIDE",
+                        "Cette réservation ne peut pas être payée (statut " + r.getStatut() + ", délai de paiement dépassé ?)",
+                        Map.of("statut", r.getStatut().name()));
             }
-            return true;
+
+            long montant = Conversion.versCentimes(r.getPrixTotal());
+            boolean accepte = banque.autoriser(montant, mode);
+            if (accepte) {
+                Paiement paiement = new Paiement(0, r.getPrixTotal(), null, mode, r);
+                paiement.effectuer();
+                paiementDAO.creer(conn, paiement);
+                reservationDAO.changerStatut(conn, idReservation, StatutReservation.CONFIRMEE);
+                utilisateurDAO.ajouterRevenus(conn, r.getPlace().getLoueur().getIdUtilisateur(), r.getPrixTotal());
+            } else {
+                reservationDAO.changerStatut(conn, idReservation, StatutReservation.ANNULEE);
+            }
+            return new ResultatPaiement(accepte, reservationDAO.trouverParId(conn, idReservation));
+        });
+    }
+
+    /** Annulation par le conducteur, possible tant que le créneau n'a pas commencé. Remboursement si payée. */
+    public Reservation annuler(Utilisateur conducteur, int idReservation) {
+        return ConnexionBD.enTransaction(conn -> {
+            Reservation r = reservationAMoi(conn, conducteur, idReservation, true);
+            if (!r.getStatut().estActive()) {
+                throw ErreurMetier.conflit("ANNULATION_IMPOSSIBLE",
+                        "Cette réservation est déjà " + r.getStatut(), Map.of("statut", r.getStatut().name()));
+            }
+            if (!r.getDateDebut().isAfter(Conversion.maintenant())) {
+                throw ErreurMetier.regle("ANNULATION_IMPOSSIBLE", "Le créneau a déjà commencé");
+            }
+            if (r.getStatut() == StatutReservation.CONFIRMEE && r.getPaiement() != null) {
+                r.getPaiement().rembourser();
+                utilisateurDAO.ajouterRevenus(conn, r.getPlace().getLoueur().getIdUtilisateur(), -r.getPrixTotal());
+            }
+            reservationDAO.changerStatut(conn, idReservation, StatutReservation.ANNULEE);
+            return reservationDAO.trouverParId(conn, idReservation);
+        });
+    }
+
+    public Reservation trouver(Utilisateur conducteur, int idReservation) {
+        return ConnexionBD.avec(conn -> reservationAMoi(conn, conducteur, idReservation, false));
+    }
+
+    public Page<Reservation> mesReservations(Utilisateur conducteur, StatutReservation statut, int page, int taille) {
+        return ConnexionBD.avec(conn -> {
+            reservationDAO.expirerAttentes(conn, minutesAttente);
+            reservationDAO.marquerTerminees(conn);
+            int id = conducteur.getIdUtilisateur();
+            List<Reservation> elements = reservationDAO.trouverParUtilisateur(conn, id, statut, taille, (page - 1) * taille);
+            return new Page<>(elements, page, taille, reservationDAO.compterParUtilisateur(conn, id, statut));
+        });
+    }
+
+    /** Ancienne méthode utilisée par MenuConsole : réserve puis paie directement. */
+    public Reservation reserver(Utilisateur conducteur, Vehicule vehicule, PlaceParking place,
+                                LocalDateTime debut, LocalDateTime fin, String modePaiement) {
+        int heures = (int) Math.max(1, Duration.between(debut, fin).toHours());
+        Reservation r = creer(conducteur, place.getIdPlace(), vehicule.getImmatriculation(), debut, heures);
+        return payer(conducteur, r.getIdReservation(), modePaiement == null ? "CARTE_BANCAIRE" : modePaiement).reservation();
+    }
+
+    public int getMinutesAttente() {
+        return minutesAttente;
+    }
+
+    // --- Outils internes ---
+
+    private Reservation reservationAMoi(Connection conn, Utilisateur u, int id, boolean verrou) throws SQLException {
+        Reservation r = verrou ? reservationDAO.verrouiller(conn, id) : reservationDAO.trouverParId(conn, id);
+        if (r == null || r.getConducteur().getIdUtilisateur() != u.getIdUtilisateur()) {
+            throw ErreurMetier.introuvable("RESERVATION_INTROUVABLE", "Réservation introuvable");
         }
-        return false;
+        return r;
+    }
+
+    /** Erreur 409 qui renvoie l'état à jour de la place (créneaux déjà pris) pour que le front se rafraîchisse. */
+    private ErreurMetier conflitPlace(Connection conn, int idPlace) throws SQLException {
+        List<Map<String, Object>> occupes = new ArrayList<>();
+        for (Reservation r : reservationDAO.creneauxOccupes(conn, idPlace, Conversion.maintenant())) {
+            occupes.add(Map.of("debut", Conversion.versOffset(r.getDateDebut()), "fin", Conversion.versOffset(r.getDateFin())));
+        }
+        return ErreurMetier.conflit("PLACE_DEJA_RESERVEE", "Cette place vient d'être réservée sur ce créneau",
+                Map.of("placeId", idPlace, "creneauxOccupes", occupes));
+    }
+
+    private static String verifierModePaiement(String mode) {
+        try {
+            return ModePaiement.valueOf(mode.trim().toUpperCase()).name();
+        } catch (RuntimeException e) {
+            throw ErreurMetier.invalide("MODE_PAIEMENT_INVALIDE", "Mode de paiement accepté : CARTE_BANCAIRE, PAYPAL, APPLE_PAY, GOOGLE_PAY");
+        }
     }
 }

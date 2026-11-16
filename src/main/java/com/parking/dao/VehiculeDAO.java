@@ -11,97 +11,75 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-// Responsable : Youssef
+/** Accès à la table VEHICULE. Responsable : Youssef */
 public class VehiculeDAO {
 
-    public Vehicule trouverParImmatriculation(String immatriculation) {
+    public Vehicule trouverParImmatriculation(Connection conn, String immatriculation) throws SQLException {
         String sql = "SELECT * FROM VEHICULE WHERE immatriculation = ?";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, immatriculation);
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapperVehicule(rs);
-                }
+                return rs.next() ? mapper(rs) : null;
             }
-        } catch (SQLException e) {
-            System.err.println("Erreur VehiculeDAO.trouverParImmatriculation : " + e.getMessage());
         }
-        return null;
     }
 
-    public List<Vehicule> trouverParUtilisateur(int idUtilisateur) {
+    public List<Vehicule> trouverParUtilisateur(Connection conn, int idUtilisateur) throws SQLException {
+        String sql = "SELECT * FROM VEHICULE WHERE id_utilisateur = ? ORDER BY marque, modele";
         List<Vehicule> liste = new ArrayList<>();
-        String sql = "SELECT * FROM VEHICULE WHERE id_utilisateur = ?";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, idUtilisateur);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    liste.add(mapperVehicule(rs));
+                    liste.add(mapper(rs));
                 }
             }
-        } catch (SQLException e) {
-            System.err.println("Erreur VehiculeDAO.trouverParUtilisateur : " + e.getMessage());
         }
         return liste;
     }
 
-    public boolean creer(Vehicule vehicule) {
+    public void creer(Connection conn, Vehicule v) throws SQLException {
         String sql = "INSERT INTO VEHICULE (immatriculation, marque, modele, type_vehicule, id_utilisateur) VALUES (?, ?, ?, ?, ?)";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, vehicule.getImmatriculation());
-            ps.setString(2, vehicule.getMarque());
-            ps.setString(3, vehicule.getModele());
-            ps.setString(4, vehicule.getTypeVehicule() != null ? vehicule.getTypeVehicule().name() : "THERMIQUE");
-            ps.setInt(5, vehicule.getProprietaire() != null ? vehicule.getProprietaire().getIdUtilisateur() : 0);
-            return ps.executeUpdate() > 0;
-        } catch (SQLException e) {
-            System.err.println("Erreur VehiculeDAO.creer : " + e.getMessage());
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, v.getImmatriculation());
+            ps.setString(2, v.getMarque());
+            ps.setString(3, v.getModele());
+            ps.setString(4, v.getTypeVehicule().name());
+            ps.setInt(5, v.getProprietaire().getIdUtilisateur());
+            ps.executeUpdate();
         }
-        return false;
     }
 
-    public boolean mettreAJour(Vehicule vehicule) {
-        String sql = "UPDATE VEHICULE SET marque = ?, modele = ?, type_vehicule = ?, id_utilisateur = ? WHERE immatriculation = ?";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, vehicule.getMarque());
-            ps.setString(2, vehicule.getModele());
-            ps.setString(3, vehicule.getTypeVehicule() != null ? vehicule.getTypeVehicule().name() : "THERMIQUE");
-            ps.setInt(4, vehicule.getProprietaire() != null ? vehicule.getProprietaire().getIdUtilisateur() : 0);
-            ps.setString(5, vehicule.getImmatriculation());
-            return ps.executeUpdate() > 0;
-        } catch (SQLException e) {
-            System.err.println("Erreur VehiculeDAO.mettreAJour : " + e.getMessage());
-        }
-        return false;
-    }
-
-    public boolean supprimer(String immatriculation) {
+    public boolean supprimer(Connection conn, String immatriculation) throws SQLException {
         String sql = "DELETE FROM VEHICULE WHERE immatriculation = ?";
-        try (Connection conn = ConnexionBD.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, immatriculation);
             return ps.executeUpdate() > 0;
-        } catch (SQLException e) {
-            System.err.println("Erreur VehiculeDAO.supprimer : " + e.getMessage());
         }
-        return false;
     }
 
-    private Vehicule mapperVehicule(ResultSet rs) throws SQLException {
-        String immat = rs.getString("immatriculation");
-        String marque = rs.getString("marque");
-        String modele = rs.getString("modele");
-        String typeStr = rs.getString("type_vehicule");
-        int idUtilisateur = rs.getInt("id_utilisateur");
+    // --- Raccourcis sans connexion (utilisés par MenuConsole) ---
 
-        TypeVehicule typeVehicule = TypeVehicule.valueOf(typeStr);
+    public List<Vehicule> trouverParUtilisateur(int idUtilisateur) {
+        return ConnexionBD.avec(conn -> trouverParUtilisateur(conn, idUtilisateur));
+    }
+
+    public boolean creer(Vehicule v) {
+        ConnexionBD.avec(conn -> {
+            creer(conn, v);
+            return null;
+        });
+        return true;
+    }
+
+    private Vehicule mapper(ResultSet rs) throws SQLException {
         Utilisateur proprietaire = new Utilisateur();
-        proprietaire.setIdUtilisateur(idUtilisateur);
-
-        return new Vehicule(immat, marque, modele, typeVehicule, proprietaire);
+        proprietaire.setIdUtilisateur(rs.getInt("id_utilisateur"));
+        return new Vehicule(
+                rs.getString("immatriculation"),
+                rs.getString("marque"),
+                rs.getString("modele"),
+                TypeVehicule.valueOf(rs.getString("type_vehicule")),
+                proprietaire);
     }
 }

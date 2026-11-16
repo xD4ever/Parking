@@ -1,0 +1,598 @@
+openapi: 3.0.3
+info:
+  title: API Parking (projet TP Java)
+  version: 1.0.0
+  description: |
+    Contrat partagé entre le backend et le front. Source de vérité : le front peut générer
+    son client TypeScript à partir de ce fichier (ex : `npx openapi-typescript openapi.yaml -o api.ts`).
+
+    Conventions :
+    - clés JSON en camelCase ;
+    - dates ISO 8601 avec fuseau (`2026-11-05T14:00:00+01:00`) — dans une URL, encoder le `+` en `%2B` ;
+    - montants en centimes (entiers) ;
+    - énumérations en MAJUSCULES ;
+    - toute erreur a la forme `{ "code", "message", "details" }` ;
+    - listes paginées : `page` (à partir de 1) et `taille` (1 à 100, défaut 20).
+
+    Fraîcheur des données (pas de WebSocket) : les ressources portent `misAJourLe`. Le front recharge
+    `GET /places/{id}` juste avant le paiement ; en cas de conflit, le 409 renvoie les créneaux occupés à jour.
+
+    Hors périmètre (non implémenté) : dépassement facturé à la seconde (se brancherait sur ReservationService
+    + une route /reservations/{id}/sortie), notifications push, choix de place à l'étage, espace pro,
+    vérification d'identité (nouvelle route /loueur/places/{id}/documents avant la validation admin).
+servers:
+  - url: http://localhost:7070/api/v1
+
+tags:
+  - name: Public
+  - name: Conducteur
+  - name: Loueur
+  - name: Administrateur
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Taille:
+      name: taille
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Invalide:
+      description: 400 - requête mal formée
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } }
+    NonAuthentifie:
+      description: 401 - connexion requise ou jeton invalide
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } }
+    Interdit:
+      description: 403 - rôle insuffisant
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } }
+    Introuvable:
+      description: 404 - ressource absente
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } }
+    Conflit:
+      description: 409 - conflit avec l'état actuel
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } }
+    RegleMetier:
+      description: 422 - refusé par une règle métier
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } }
+
+  schemas:
+    Erreur:
+      type: object
+      required: [code, message, details]
+      properties:
+        code: { type: string, example: PLACE_DEJA_RESERVEE }
+        message: { type: string }
+        details: { type: object, additionalProperties: true }
+
+    Role: { type: string, enum: [CONDUCTEUR, LOUEUR, ADMIN] }
+    TypeVehicule: { type: string, enum: [THERMIQUE, ELECTRIQUE, CAMION] }
+    TypePlace: { type: string, enum: [STANDARD, ELECTRIQUE, CAMION] }
+    StatutReservation: { type: string, enum: [EN_ATTENTE, CONFIRMEE, ANNULEE, TERMINEE] }
+    StatutValidation: { type: string, enum: [EN_VERIFICATION, VALIDEE, REFUSEE] }
+    ModePaiement: { type: string, enum: [CARTE_BANCAIRE, PAYPAL, APPLE_PAY, GOOGLE_PAY] }
+
+    Inscription:
+      type: object
+      required: [nom, prenom, email, motDePasse]
+      properties:
+        nom: { type: string }
+        prenom: { type: string }
+        email: { type: string, format: email }
+        telephone: { type: string }
+        motDePasse: { type: string, minLength: 8 }
+        role: { type: string, enum: [CONDUCTEUR, LOUEUR], default: CONDUCTEUR }
+    Connexion:
+      type: object
+      required: [email, motDePasse]
+      properties:
+        email: { type: string }
+        motDePasse: { type: string }
+    Authentification:
+      type: object
+      properties:
+        token: { type: string }
+        expireLe: { type: string, format: date-time }
+        utilisateur: { $ref: '#/components/schemas/Utilisateur' }
+    Utilisateur:
+      type: object
+      properties:
+        id: { type: integer }
+        nom: { type: string }
+        prenom: { type: string }
+        email: { type: string }
+        telephone: { type: string, nullable: true }
+        role: { $ref: '#/components/schemas/Role' }
+        dateInscription: { type: string, format: date-time }
+        revenusTotauxCentimes: { type: integer, format: int64 }
+
+    Vehicule:
+      type: object
+      required: [immatriculation, marque, modele, typeVehicule]
+      properties:
+        immatriculation: { type: string, example: AB-123-CD }
+        marque: { type: string }
+        modele: { type: string }
+        typeVehicule: { $ref: '#/components/schemas/TypeVehicule' }
+
+    Parking:
+      type: object
+      properties:
+        id: { type: integer }
+        nom: { type: string }
+        adresse: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+    NouveauParking:
+      type: object
+      required: [nom, adresse, latitude, longitude]
+      properties:
+        nom: { type: string }
+        adresse: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+
+    Place:
+      type: object
+      properties:
+        id: { type: integer }
+        numero: { type: string }
+        typePlace: { $ref: '#/components/schemas/TypePlace' }
+        tarifHoraireCentimes: { type: integer, format: int64 }
+        actif: { type: boolean }
+        statutValidation: { $ref: '#/components/schemas/StatutValidation' }
+        parking: { $ref: '#/components/schemas/Parking' }
+        misAJourLe: { type: string, format: date-time }
+    PlaceRequete:
+      type: object
+      description: Création → parkingId OU nouveauParking. Modification (PUT) → ces deux champs sont ignorés.
+      required: [numero, typePlace, tarifHoraireCentimes]
+      properties:
+        parkingId: { type: integer }
+        nouveauParking: { $ref: '#/components/schemas/NouveauParking' }
+        numero: { type: string }
+        typePlace: { $ref: '#/components/schemas/TypePlace' }
+        tarifHoraireCentimes: { type: integer, format: int64 }
+        actif: { type: boolean }
+    Disponibilite:
+      type: object
+      properties:
+        id: { type: integer }
+        debut: { type: string, format: date-time }
+        fin: { type: string, format: date-time }
+        recurrente: { type: boolean, description: Se répète chaque semaine à partir de debut }
+    DisponibiliteRequete:
+      type: object
+      required: [debut, fin]
+      properties:
+        debut: { type: string, format: date-time }
+        fin: { type: string, format: date-time }
+        recurrente: { type: boolean, default: false }
+    Creneau:
+      type: object
+      properties:
+        debut: { type: string, format: date-time }
+        fin: { type: string, format: date-time }
+    PlaceDetail:
+      type: object
+      properties:
+        place: { $ref: '#/components/schemas/Place' }
+        disponibilites: { type: array, items: { $ref: '#/components/schemas/Disponibilite' } }
+        creneauxOccupes: { type: array, items: { $ref: '#/components/schemas/Creneau' } }
+    PlaceLoueur:
+      type: object
+      properties:
+        place: { $ref: '#/components/schemas/Place' }
+        disponibilites: { type: array, items: { $ref: '#/components/schemas/Disponibilite' } }
+    ParkingDetail:
+      type: object
+      properties:
+        parking: { $ref: '#/components/schemas/Parking' }
+        places: { type: array, items: { $ref: '#/components/schemas/Place' } }
+    ResultatRecherche:
+      type: object
+      properties:
+        place: { $ref: '#/components/schemas/Place' }
+        distanceMetres: { type: integer, nullable: true }
+        prixTotalCentimes: { type: integer, format: int64 }
+        rechargeDisponible: { type: boolean }
+    PageResultats:
+      type: object
+      properties:
+        elements: { type: array, items: { $ref: '#/components/schemas/ResultatRecherche' } }
+        page: { type: integer }
+        taille: { type: integer }
+        total: { type: integer }
+
+    NouvelleReservation:
+      type: object
+      required: [placeId, immatriculation, debut, dureeHeures]
+      properties:
+        placeId: { type: integer }
+        immatriculation: { type: string }
+        debut: { type: string, format: date-time }
+        dureeHeures: { type: integer, minimum: 1, maximum: 720 }
+    Paiement:
+      type: object
+      properties:
+        id: { type: integer }
+        montantCentimes: { type: integer, format: int64 }
+        datePaiement: { type: string, format: date-time }
+        modePaiement: { $ref: '#/components/schemas/ModePaiement' }
+    Reservation:
+      type: object
+      properties:
+        id: { type: integer }
+        statut: { $ref: '#/components/schemas/StatutReservation' }
+        debut: { type: string, format: date-time }
+        fin: { type: string, format: date-time }
+        dureeHeures: { type: integer }
+        prixTotalCentimes: { type: integer, format: int64 }
+        place:
+          type: object
+          properties:
+            id: { type: integer }
+            numero: { type: string }
+            typePlace: { $ref: '#/components/schemas/TypePlace' }
+            parkingId: { type: integer }
+            parkingNom: { type: string }
+            adresse: { type: string }
+        vehicule: { $ref: '#/components/schemas/Vehicule' }
+        paiement: { allOf: [ { $ref: '#/components/schemas/Paiement' } ], nullable: true }
+        expireLe: { type: string, format: date-time, nullable: true, description: Heure limite de paiement si EN_ATTENTE }
+        misAJourLe: { type: string, format: date-time }
+    PageReservations:
+      type: object
+      properties:
+        elements: { type: array, items: { $ref: '#/components/schemas/Reservation' } }
+        page: { type: integer }
+        taille: { type: integer }
+        total: { type: integer }
+    PagePlaces:
+      type: object
+      properties:
+        elements: { type: array, items: { $ref: '#/components/schemas/Place' } }
+        page: { type: integer }
+        taille: { type: integer }
+        total: { type: integer }
+    PageUtilisateurs:
+      type: object
+      properties:
+        elements: { type: array, items: { $ref: '#/components/schemas/Utilisateur' } }
+        page: { type: integer }
+        taille: { type: integer }
+        total: { type: integer }
+    Revenus:
+      type: object
+      properties:
+        totalCentimes: { type: integer, format: int64 }
+        ceMoisCentimes: { type: integer, format: int64 }
+        reservationsAVenir: { type: integer }
+        parMois:
+          type: array
+          items:
+            type: object
+            properties:
+              mois: { type: string, example: 2026-11 }
+              montantCentimes: { type: integer, format: int64 }
+
+paths:
+  # ---------------- Public ----------------
+  /auth/inscription:
+    post:
+      tags: [Public]
+      summary: Créer un compte (CONDUCTEUR ou LOUEUR)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Inscription' } } } }
+      responses:
+        '201': { description: Compte créé + jeton, content: { application/json: { schema: { $ref: '#/components/schemas/Authentification' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '409': { $ref: '#/components/responses/Conflit' }
+  /auth/connexion:
+    post:
+      tags: [Public]
+      summary: Se connecter (message neutre « Identifiants incorrects » en cas d'échec)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Connexion' } } } }
+      responses:
+        '200': { description: Jeton JWT, content: { application/json: { schema: { $ref: '#/components/schemas/Authentification' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+  /places/recherche:
+    get:
+      tags: [Public]
+      summary: Places libres et compatibles sur un créneau
+      parameters:
+        - { name: debut, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: dureeHeures, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: typeVehicule, in: query, schema: { $ref: '#/components/schemas/TypeVehicule' } }
+        - { name: lat, in: query, schema: { type: number } }
+        - { name: lng, in: query, schema: { type: number } }
+        - { name: rayonKm, in: query, schema: { type: number, default: 5 } }
+        - { name: zone, in: query, description: Filtre texte sur le nom ou l'adresse du parking, schema: { type: string } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Taille' }
+      responses:
+        '200': { description: Triées par distance (ou par prix sans position), content: { application/json: { schema: { $ref: '#/components/schemas/PageResultats' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+  /places/{id}:
+    get:
+      tags: [Public]
+      summary: Détail d'une place (à recharger juste avant le paiement)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PlaceDetail' } } } }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /parkings/{id}:
+    get:
+      tags: [Public]
+      summary: Un parking et ses places validées
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ParkingDetail' } } } }
+        '404': { $ref: '#/components/responses/Introuvable' }
+
+  # ---------------- Conducteur (tout utilisateur connecté) ----------------
+  /moi:
+    get:
+      tags: [Conducteur]
+      security: [ { bearer: [] } ]
+      responses:
+        '200': { description: Profil, content: { application/json: { schema: { $ref: '#/components/schemas/Utilisateur' } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+  /moi/vehicules:
+    get:
+      tags: [Conducteur]
+      security: [ { bearer: [] } ]
+      responses:
+        '200': { description: Mes véhicules, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Vehicule' } } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+    post:
+      tags: [Conducteur]
+      security: [ { bearer: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Vehicule' } } } }
+      responses:
+        '201': { description: Créé, content: { application/json: { schema: { $ref: '#/components/schemas/Vehicule' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '409': { $ref: '#/components/responses/Conflit' }
+  /moi/vehicules/{immatriculation}:
+    delete:
+      tags: [Conducteur]
+      security: [ { bearer: [] } ]
+      parameters: [ { name: immatriculation, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '204': { description: Supprimé }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+  /reservations:
+    post:
+      tags: [Conducteur]
+      summary: Réserver (statut EN_ATTENTE, place bloquée pendant le paiement)
+      security: [ { bearer: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/NouvelleReservation' } } } }
+      responses:
+        '201': { description: Créée, content: { application/json: { schema: { $ref: '#/components/schemas/Reservation' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { description: PLACE_DEJA_RESERVEE (details.creneauxOccupes) ou VEHICULE_DEJA_RESERVE, content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } } }
+        '422': { description: VEHICULE_INCOMPATIBLE, HORS_DISPONIBILITE, PLACE_INDISPONIBLE, DATE_PASSEE, content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } } }
+  /reservations/{id}:
+    get:
+      tags: [Conducteur]
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Reservation' } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /reservations/{id}/paiement:
+    post:
+      tags: [Conducteur]
+      summary: Payer (banque simulée). Accepté → CONFIRMEE ; refusé → 422 et réservation ANNULEE
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [modePaiement]
+              properties:
+                modePaiement: { $ref: '#/components/schemas/ModePaiement' }
+      responses:
+        '200': { description: Paiement accepté, content: { application/json: { schema: { $ref: '#/components/schemas/Reservation' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { description: STATUT_INVALIDE (déjà payée, annulée ou délai dépassé), content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } } }
+        '422': { description: PAIEMENT_REFUSE (details.reservation = réservation ANNULEE), content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } } }
+  /reservations/{id}/annulation:
+    post:
+      tags: [Conducteur]
+      summary: Annuler avant le début du créneau (remboursement si payée)
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: Annulée, content: { application/json: { schema: { $ref: '#/components/schemas/Reservation' } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+        '422': { $ref: '#/components/responses/RegleMetier' }
+  /moi/reservations:
+    get:
+      tags: [Conducteur]
+      security: [ { bearer: [] } ]
+      parameters:
+        - { name: statut, in: query, schema: { $ref: '#/components/schemas/StatutReservation' } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Taille' }
+      responses:
+        '200': { description: Historique (plus récent d'abord), content: { application/json: { schema: { $ref: '#/components/schemas/PageReservations' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+
+  # ---------------- Loueur ----------------
+  /loueur/places:
+    post:
+      tags: [Loueur]
+      summary: Publier une place (tout utilisateur connecté ; un conducteur devient LOUEUR). Statut EN_VERIFICATION.
+      security: [ { bearer: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PlaceRequete' } } } }
+      responses:
+        '201': { description: Créée, content: { application/json: { schema: { $ref: '#/components/schemas/Place' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+    get:
+      tags: [Loueur]
+      summary: Mes places et leurs créneaux (rôle LOUEUR)
+      security: [ { bearer: [] } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PlaceLoueur' } } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+  /loueur/places/{id}:
+    put:
+      tags: [Loueur]
+      summary: Modifier une place (changer le type la renvoie en vérification)
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PlaceRequete' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Place' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /loueur/places/{id}/disponibilites:
+    post:
+      tags: [Loueur]
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/DisponibiliteRequete' } } } }
+      responses:
+        '201': { description: Créneau ajouté, content: { application/json: { schema: { $ref: '#/components/schemas/Disponibilite' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /loueur/places/{id}/disponibilites/{idDisponibilite}:
+    delete:
+      tags: [Loueur]
+      security: [ { bearer: [] } ]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { name: idDisponibilite, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: Supprimé }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /loueur/parkings:
+    get:
+      tags: [Loueur]
+      summary: Parkings où j'ai déjà une place (« Un de mes parkings »)
+      security: [ { bearer: [] } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Parking' } } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+  /loueur/revenus:
+    get:
+      tags: [Loueur]
+      security: [ { bearer: [] } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Revenus' } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+
+  # ---------------- Administrateur ----------------
+  /admin/places:
+    get:
+      tags: [Administrateur]
+      security: [ { bearer: [] } ]
+      parameters:
+        - { name: aValider, in: query, schema: { type: boolean } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Taille' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PagePlaces' } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+  /admin/places/{id}/validation:
+    post:
+      tags: [Administrateur]
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [VALIDEE, REFUSEE] }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Place' } } } }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /admin/utilisateurs:
+    get:
+      tags: [Administrateur]
+      security: [ { bearer: [] } ]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Taille' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PageUtilisateurs' } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+  /admin/utilisateurs/{id}:
+    delete:
+      tags: [Administrateur]
+      summary: Supprime l'utilisateur et toutes ses données
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '204': { description: Supprimé }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '422': { $ref: '#/components/responses/RegleMetier' }
+  /admin/statistiques:
+    get:
+      tags: [Administrateur]
+      security: [ { bearer: [] } ]
+      responses:
+        '200':
+          description: Compteurs du tableau de bord
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  placesEnAttente: { type: integer }
+                  placesActives: { type: integer }
+                  utilisateurs: { type: integer }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }

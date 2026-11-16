@@ -5,33 +5,32 @@ import com.parking.modele.parking.TypePlace;
 import com.parking.modele.reservation.Reservation;
 import com.parking.modele.reservation.StatutReservation;
 import com.parking.modele.utilisateur.TypeVehicule;
-import com.parking.modele.utilisateur.Utilisateur;
 import com.parking.modele.utilisateur.Vehicule;
+import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
-public class ReservationServiceTest {
+import static org.junit.jupiter.api.Assertions.*;
 
-    public static void main(String[] args) {
-        testCalculPrixEtDuree();
-        testCompatibiliteVehicule();
-        System.out.println("Tous les tests de ReservationServiceTest ont réussi !");
-    }
+class ReservationServiceTest {
 
-    public static void testCalculPrixEtDuree() {
+    @Test
+    void testCalculPrixEtDuree() {
         PlaceParking place = new PlaceParking(1, "A1", TypePlace.STANDARD, 3.50, true, null, null);
-        assert place.calculerPrix(4) == 14.0 : "Calcul du prix incorrect";
+        assertEquals(14.0, place.calculerPrix(4), "Calcul du prix incorrect");
 
         LocalDateTime debut = LocalDateTime.of(2026, 11, 3, 10, 0);
         LocalDateTime fin = LocalDateTime.of(2026, 11, 3, 14, 0);
 
         Reservation r = new Reservation(1, debut, fin, StatutReservation.EN_ATTENTE, 14.0, null, null, place);
-        assert r.calculerDuree() == 4 : "Calcul de la durée incorrect";
+        assertEquals(4, r.calculerDuree(), "Calcul de la durée incorrect");
         r.confirmer();
-        assert r.getStatut() == StatutReservation.CONFIRMEE : "Confirmation du statut incorrecte";
+        assertEquals(StatutReservation.CONFIRMEE, r.getStatut(), "Confirmation du statut incorrecte");
     }
 
-    public static void testCompatibiliteVehicule() {
+    @Test
+    void testCompatibiliteVehicule() {
         Vehicule vThermique = new Vehicule("AA-123-BB", "Peugeot", "208", TypeVehicule.THERMIQUE, null);
         Vehicule vElectrique = new Vehicule("EE-456-EE", "Tesla", "Model 3", TypeVehicule.ELECTRIQUE, null);
         Vehicule vCamion = new Vehicule("CC-789-CC", "Renault", "Truck", TypeVehicule.CAMION, null);
@@ -40,16 +39,36 @@ public class ReservationServiceTest {
         PlaceParking pElec = new PlaceParking(2, "2", TypePlace.ELECTRIQUE, 4.0, true, null, null);
         PlaceParking pCamion = new PlaceParking(3, "3", TypePlace.CAMION, 8.0, true, null, null);
 
-        assert vThermique.estCompatible(pStandard) : "Thermique doit être compatible avec Standard";
-        assert !vThermique.estCompatible(pElec) : "Thermique ne doit pas être compatible avec Electrique";
-        assert !vThermique.estCompatible(pCamion) : "Thermique ne doit pas être compatible avec Camion";
+        assertTrue(vThermique.estCompatible(pStandard), "Thermique doit être compatible avec Standard");
+        assertFalse(vThermique.estCompatible(pElec), "Thermique ne doit pas être compatible avec Electrique");
+        assertFalse(vThermique.estCompatible(pCamion), "Thermique ne doit pas être compatible avec Camion");
 
-        assert vElectrique.estCompatible(pStandard) : "Electrique peut se garer sur Standard sans recharge";
-        assert vElectrique.estCompatible(pElec) : "Electrique est compatible avec Electrique";
-        assert !vElectrique.estCompatible(pCamion) : "Electrique ne peut pas se garer sur place Camion";
+        assertTrue(vElectrique.estCompatible(pStandard), "Electrique peut se garer sur Standard sans recharge");
+        assertTrue(vElectrique.estCompatible(pElec), "Electrique est compatible avec Electrique");
+        assertFalse(vElectrique.estCompatible(pCamion), "Electrique ne peut pas se garer sur place Camion");
 
-        assert !vCamion.estCompatible(pStandard) : "Camion ne peut pas se garer sur Standard";
-        assert !vCamion.estCompatible(pElec) : "Camion ne peut pas se garer sur Electrique";
-        assert vCamion.estCompatible(pCamion) : "Camion est compatible avec Camion";
+        assertFalse(vCamion.estCompatible(pStandard), "Camion ne peut pas se garer sur Standard");
+        assertFalse(vCamion.estCompatible(pElec), "Camion ne peut pas se garer sur Electrique");
+        assertTrue(vCamion.estCompatible(pCamion), "Camion est compatible avec Camion");
+    }
+
+    @Test
+    void testTypesCompatibles() {
+        assertEquals(List.of(TypePlace.STANDARD), Vehicule.typesCompatibles(TypeVehicule.THERMIQUE));
+        assertEquals(List.of(TypePlace.STANDARD, TypePlace.ELECTRIQUE), Vehicule.typesCompatibles(TypeVehicule.ELECTRIQUE));
+        assertEquals(List.of(TypePlace.CAMION), Vehicule.typesCompatibles(TypeVehicule.CAMION));
+    }
+
+    @Test
+    void testBanqueSimulee() {
+        assertTrue(new BanqueSimulee(BanqueSimulee.Mode.ACCEPTER).autoriser(750, "CARTE_BANCAIRE"));
+        assertFalse(new BanqueSimulee(BanqueSimulee.Mode.REFUSER).autoriser(750, "CARTE_BANCAIRE"));
+    }
+
+    @Test
+    void testDistanceHaversine() {
+        // Valenciennes -> Lille : environ 46 km à vol d'oiseau
+        double km = RechercheService.distanceKm(50.3570, 3.5235, 50.6292, 3.0573);
+        assertEquals(46, km, 3);
     }
 }

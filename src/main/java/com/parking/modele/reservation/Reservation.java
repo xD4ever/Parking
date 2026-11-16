@@ -18,9 +18,31 @@ public class Reservation {
     private Vehicule vehicule;
     private PlaceParking place;
     private Paiement paiement;
+    private LocalDateTime creeLe;
+    private LocalDateTime misAJourLe;
 
     public Reservation() {
         this.statut = StatutReservation.EN_ATTENTE;
+    }
+
+    public LocalDateTime getCreeLe() {
+        return creeLe;
+    }
+
+    public void setCreeLe(LocalDateTime creeLe) {
+        this.creeLe = creeLe;
+    }
+
+    public LocalDateTime getMisAJourLe() {
+        return misAJourLe;
+    }
+
+    public void setMisAJourLe(LocalDateTime misAJourLe) {
+        this.misAJourLe = misAJourLe;
+    }
+
+    public boolean chevauche(LocalDateTime debut, LocalDateTime fin) {
+        return dateDebut != null && dateFin != null && debut.isBefore(dateFin) && fin.isAfter(dateDebut);
     }
 
     public Reservation(int idReservation, LocalDateTime dateDebut, LocalDateTime dateFin, StatutReservation statut, double prixTotal, Utilisateur conducteur, Vehicule vehicule, PlaceParking place) {

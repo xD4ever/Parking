@@ -16,10 +16,33 @@ public class PlaceParking {
     private Parking parking;
     private Loueur loueur;
     private List<Disponibilite> disponibilites;
+    private StatutValidation statutValidation = StatutValidation.EN_VERIFICATION;
+    private LocalDateTime misAJourLe;
 
     public PlaceParking() {
         this.disponibilites = new ArrayList<>();
         this.actif = true;
+    }
+
+    /** Une place n'apparaît dans la recherche que si elle est active ET validée par un administrateur. */
+    public boolean estReservable() {
+        return actif && statutValidation == StatutValidation.VALIDEE;
+    }
+
+    public StatutValidation getStatutValidation() {
+        return statutValidation;
+    }
+
+    public void setStatutValidation(StatutValidation statutValidation) {
+        this.statutValidation = statutValidation;
+    }
+
+    public LocalDateTime getMisAJourLe() {
+        return misAJourLe;
+    }
+
+    public void setMisAJourLe(LocalDateTime misAJourLe) {
+        this.misAJourLe = misAJourLe;
     }
 
     public PlaceParking(int idPlace, String numero, TypePlace typePlace, double tarifHoraire, boolean actif, Parking parking, Loueur loueur) {

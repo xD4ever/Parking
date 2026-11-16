@@ -1,36 +1,34 @@
 package com.parking.securite;
 
-public class HacheurTest {
+import org.junit.jupiter.api.Test;
 
-    public static void main(String[] args) {
-        testHachageEtVerification();
-        testHachageMotDePasseInvalide();
-        System.out.println("Tous les tests de HacheurTest ont réussi !");
-    }
+import static org.junit.jupiter.api.Assertions.*;
 
-    public static void testHachageEtVerification() {
+class HacheurTest {
+
+    @Test
+    void testHachageEtVerification() {
         String motDePasse = "monSecret123!";
         String hache = Hacheur.hacher(motDePasse);
 
-        assert hache != null : "Le hash ne doit pas être nul";
-        assert !hache.equals(motDePasse) : "Le hash ne doit pas être égal au mot de passe en clair";
-        assert Hacheur.verifier(motDePasse, hache) : "La vérification du mot de passe doit réussir";
-        assert !Hacheur.verifier("mauvaisMotDePasse", hache) : "La vérification avec un mauvais mot de passe doit échouer";
+        assertNotNull(hache, "Le hash ne doit pas être nul");
+        assertNotEquals(motDePasse, hache, "Le hash ne doit pas être égal au mot de passe en clair");
+        assertTrue(Hacheur.verifier(motDePasse, hache), "La vérification du mot de passe doit réussir");
+        assertFalse(Hacheur.verifier("mauvaisMotDePasse", hache), "La vérification avec un mauvais mot de passe doit échouer");
     }
 
-    public static void testHachageMotDePasseInvalide() {
-        try {
-            Hacheur.hacher(null);
-            assert false : "Hacher null aurait dû lever une exception";
-        } catch (IllegalArgumentException e) {
-            // Attendu
-        }
+    @Test
+    void testHachageMotDePasseInvalide() {
+        assertThrows(IllegalArgumentException.class, () -> Hacheur.hacher(null));
+        assertThrows(IllegalArgumentException.class, () -> Hacheur.hacher(""));
+    }
 
-        try {
-            Hacheur.hacher("");
-            assert false : "Hacher chaîne vide aurait dû lever une exception";
-        } catch (IllegalArgumentException e) {
-            // Attendu
-        }
+    @Test
+    void testSelDifferentPourChaqueHachage() {
+        // bcrypt génère un sel aléatoire : deux empreintes du même mot de passe sont différentes
+        String h1 = Hacheur.hacher("memeMotDePasse");
+        String h2 = Hacheur.hacher("memeMotDePasse");
+        assertNotEquals(h1, h2);
+        assertTrue(h1.startsWith("$2a$12$"), "Facteur de coût 12 attendu");
     }
 }

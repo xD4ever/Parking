@@ -1,6 +1,11 @@
 package com.parking.modele.parking;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 // Responsable : Mohamed
 public class Disponibilite {
@@ -25,7 +30,75 @@ public class Disponibilite {
         if (debut == null || fin == null || this.dateDebut == null || this.dateFin == null) {
             return false;
         }
-        return debut.isBefore(this.dateFin) && fin.isAfter(this.dateDebut);
+        if (!recurrente) {
+            return debut.isBefore(this.dateFin) && fin.isAfter(this.dateDebut);
+        }
+        for (LocalDateTime[] occ : occurrences(debut, fin)) {
+            if (debut.isBefore(occ[1]) && fin.isAfter(occ[0])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Vrai si ce créneau (ou une de ses occurrences hebdomadaires) contient entièrement [debut, fin]. */
+    public boolean couvre(LocalDateTime debut, LocalDateTime fin) {
+        return couvrent(List.of(this), debut, fin);
+    }
+
+    /**
+     * Occurrences concrètes de ce créneau qui touchent la fenêtre [debut, fin].
+     * Un créneau récurrent se répète toutes les semaines à partir de dateDebut.
+     */
+    public List<LocalDateTime[]> occurrences(LocalDateTime debut, LocalDateTime fin) {
+        List<LocalDateTime[]> res = new ArrayList<>();
+        if (dateDebut == null || dateFin == null || debut == null || fin == null) {
+            return res;
+        }
+        if (!recurrente) {
+            res.add(new LocalDateTime[]{dateDebut, dateFin});
+            return res;
+        }
+        Duration longueur = Duration.between(dateDebut, dateFin);
+        // première occurrence susceptible de toucher la fenêtre (une semaine avant pour les créneaux à cheval)
+        long semaines = Math.max(0, ChronoUnit.WEEKS.between(dateDebut, debut) - 1);
+        LocalDateTime occ = dateDebut.plusWeeks(semaines);
+        while (occ.isBefore(fin)) {
+            LocalDateTime occFin = occ.plus(longueur);
+            if (occFin.isAfter(debut)) {
+                res.add(new LocalDateTime[]{occ, occFin});
+            }
+            occ = occ.plusWeeks(1);
+        }
+        return res;
+    }
+
+    /**
+     * Vrai si l'union des créneaux couvre entièrement [debut, fin].
+     * Exemple : 08h-10h + 10h-12h couvrent une réservation 09h-11h.
+     */
+    public static boolean couvrent(List<Disponibilite> disponibilites, LocalDateTime debut, LocalDateTime fin) {
+        if (disponibilites == null || debut == null || fin == null || !fin.isAfter(debut)) {
+            return false;
+        }
+        List<LocalDateTime[]> intervalles = new ArrayList<>();
+        for (Disponibilite d : disponibilites) {
+            intervalles.addAll(d.occurrences(debut, fin));
+        }
+        intervalles.sort(Comparator.comparing(i -> i[0]));
+        LocalDateTime curseur = debut;
+        for (LocalDateTime[] i : intervalles) {
+            if (i[0].isAfter(curseur)) {
+                return false; // trou dans la couverture
+            }
+            if (i[1].isAfter(curseur)) {
+                curseur = i[1];
+            }
+            if (!curseur.isBefore(fin)) {
+                return true;
+            }
+        }
+        return !curseur.isBefore(fin);
     }
 
     // Getters et Setters

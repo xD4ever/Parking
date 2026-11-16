@@ -3,6 +3,9 @@ package com.parking.modele.utilisateur;
 import com.parking.modele.parking.PlaceParking;
 import com.parking.modele.parking.TypePlace;
 
+import java.util.ArrayList;
+import java.util.List;
+
 // Responsable : Malek
 public class Vehicule {
     private String immatriculation;
@@ -39,6 +42,21 @@ public class Vehicule {
             default:
                 return false;
         }
+    }
+
+    /** Liste des types de place acceptés pour un type de véhicule (déduite de estCompatible). */
+    public static List<TypePlace> typesCompatibles(TypeVehicule type) {
+        Vehicule v = new Vehicule();
+        v.setTypeVehicule(type);
+        List<TypePlace> res = new ArrayList<>();
+        for (TypePlace tp : TypePlace.values()) {
+            PlaceParking p = new PlaceParking();
+            p.setTypePlace(tp);
+            if (v.estCompatible(p)) {
+                res.add(tp);
+            }
+        }
+        return res;
     }
 
     // Getters et Setters
