@@ -2,211 +2,214 @@ package com.parking.ui.gui.views;
 
 import com.parking.modele.utilisateur.Utilisateur;
 import com.parking.ui.gui.*;
+import com.parking.ui.gui.Router.Screen;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.*;
+import java.util.function.Consumer;
 
-public class AuthView extends JPanel {
-    private final JPanel form;
-    private final JButton loginTab;
-    private final JButton signupTab;
+/**
+ * Connexion et création de compte (maquettes p.2 et p.3) : photo à gauche, formulaire à droite.
+ * Les deux formulaires appellent l'API REST (/auth/connexion et /auth/inscription).
+ */
+public class AuthView extends JPanel implements Router.Rafraichissable {
+    private final Consumer<Screen> navigate;
+    private final PanneauPhoto photo = new PanneauPhoto("photos/garage-empty-teal.jpg", 40, true);
+    private final JPanel droite = new JPanel(new GridBagLayout());
+    private final JLabel titrePhoto = new JLabel();
+    private final JLabel textePhoto = new JLabel();
 
-    public AuthView(java.util.function.Consumer<Router.Screen> navigate) {
+    public AuthView(Consumer<Screen> navigate) {
+        this.navigate = navigate;
         setLayout(new GridLayout(1, 2));
-        setBackground(UITheme.CREAM);
-        add(new PhotoPanel());
 
-        JPanel right = new JPanel(new GridBagLayout());
-        right.setBackground(UITheme.CREAM);
-        form = new JPanel();
-        form.setBackground(UITheme.CREAM);
-        form.setBorder(new EmptyBorder(35, 40, 35, 40));
-        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        loginTab = UITheme.button("Se connecter", true);
-        signupTab = UITheme.button("Créer un compte", false);
-        loginTab.addActionListener(e -> showLogin(navigate));
-        signupTab.addActionListener(e -> showSignup(navigate));
-        buildLogin(navigate);
-        right.add(form);
-        add(right);
+        // ----- Partie gauche : photo, logo et accroche -----
+        JComponent logo = GareoMainFrame.logo(Color.WHITE, () -> navigate.accept(Screen.HOME));
+        logo.setBorder(new EmptyBorder(36, 45, 0, 0));
+        photo.add(logo, BorderLayout.NORTH);
+        titrePhoto.setFont(UITheme.titre(54, false));
+        titrePhoto.setForeground(Color.WHITE);
+        textePhoto.setFont(UITheme.texte(17, false));
+        textePhoto.setForeground(new Color(0xE6E6E1));
+        Pile accroche = new Pile();
+        accroche.ajouter(titrePhoto);
+        accroche.espace(14);
+        accroche.ajouter(textePhoto);
+        accroche.setBorder(new EmptyBorder(0, 45, 40, 45));
+        photo.add(accroche, BorderLayout.SOUTH);
+        add(photo);
+
+        // ----- Partie droite : formulaire centré -----
+        droite.setBackground(UITheme.FOND);
+        add(droite);
+        afficherConnexion();
     }
 
-    private void showLogin(java.util.function.Consumer<Router.Screen> navigate) {
-        form.removeAll();
-        buildLogin(navigate);
-        form.revalidate();
-        form.repaint();
+    @Override
+    public void rafraichir() {
+        if (GareoContext.getInstance().isInscriptionDemandee()) {
+            afficherInscription();
+        } else {
+            afficherConnexion();
+        }
     }
 
-    private void showSignup(java.util.function.Consumer<Router.Screen> navigate) {
-        form.removeAll();
-        buildSignup(navigate);
-        form.revalidate();
-        form.repaint();
+    // ---------- Connexion ----------
+
+    public void afficherConnexion() {
+        photo.setPhoto("photos/garage-empty-teal.jpg");
+        titrePhoto.setText("<html>Content de<br><font color='#DCF247'><b>te revoir.</b></font></html>");
+        textePhoto.setText("<html><div style='width:430px'>Retrouve tes réservations, tes véhicules et, si tu loues ta place, tes revenus.</div></html>");
+
+        Champ.Texte email = Champ.texte("nouveau@exemple.fr", UITheme.BLANC);
+        Champ.MotDePasse motDePasse = Champ.motDePasse(UITheme.BLANC);
+        email.setPreferredSize(new Dimension(180, 58));
+        motDePasse.setPreferredSize(new Dimension(180, 58));
+
+        Pile f = new Pile();
+        f.ajouterNaturel(onglets(false));
+        f.espace(30);
+        f.ajouter(UITheme.titreSection("Connexion", 36));
+        f.espace(8);
+        f.ajouter(UITheme.mentionObligatoire("Champ obligatoire"));
+        f.espace(24);
+        f.ajouter(UITheme.champ("Email", true, email));
+        f.espace(18);
+        f.ajouter(UITheme.champ("Mot de passe", true, motDePasse));
+        f.espace(12);
+        f.ajouterDroite(UITheme.lien("Mot de passe oublié ?", 14, UITheme.TEXTE, () -> JOptionPane.showMessageDialog(this,
+                "La réinitialisation du mot de passe arrive bientôt.", "Mot de passe oublié", JOptionPane.INFORMATION_MESSAGE)));
+        f.espace(20);
+        Bouton connecter = new Bouton("Se connecter", Bouton.Style.NOIR).marges(18, 22).taille(17);
+        connecter.action(() -> seConnecter(email.getText().trim(), motDePasse.valeur()));
+        motDePasse.addActionListener(e -> connecter.doClick());
+        f.ajouter(connecter);
+        f.espace(18);
+        f.ajouterCentre(UITheme.lien("Continuer sans compte", 15, UITheme.TEXTE, () -> navigate.accept(Screen.HOME)));
+        afficherFormulaire(f, 490);
     }
 
-    private void buildLogin(java.util.function.Consumer<Router.Screen> navigate) {
-        JPanel tabs = tabs();
-        form.add(tabs);
-        form.add(Box.createVerticalStrut(40));
-        JLabel title = UITheme.title("Connexion");
-        title.setFont(new Font("Century Gothic", Font.BOLD, 36));
-        form.add(title);
-        form.add(required());
-        form.add(Box.createVerticalStrut(25));
-        form.add(new JLabel("Email"));
-        JTextField email = UITheme.field("Email");
-        email.setMaximumSize(new Dimension(Integer.MAX_VALUE, 62));
-        form.add(email);
-        form.add(Box.createVerticalStrut(16));
-        form.add(new JLabel("Mot de passe"));
-        JPasswordField password = passwordField();
-        form.add(password);
-        form.add(Box.createVerticalStrut(8));
-        JLabel forgot = new JLabel("<html><u>Mot de passe oublié ?</u></html>");
-        forgot.setAlignmentX(Component.RIGHT_ALIGNMENT);
-        form.add(forgot);
-        form.add(Box.createVerticalStrut(25));
-        JButton login = UITheme.button("Se connecter", true);
-        login.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
-        login.addActionListener(e -> {
-            try {
-                // POST /api/v1/auth/connexion
-                Utilisateur user = GareoContext.getInstance().getApi().connexion(email.getText().trim(), new String(password.getPassword()));
-                GareoContext.getInstance().setUtilisateur(user);
-                navigate.accept(Router.Screen.SEARCH);
-            } catch (ApiClient.ErreurApi ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "Connexion impossible", JOptionPane.WARNING_MESSAGE);
+    private void seConnecter(String email, String motDePasse) {
+        try {
+            Utilisateur u = GareoContext.getInstance().getApi().connexion(email, motDePasse);
+            GareoContext.getInstance().setUtilisateur(u);
+            navigate.accept("ADMIN".equals(u.getRole()) ? Screen.ADMIN : Screen.HOME);
+        } catch (ApiClient.ErreurApi ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Connexion impossible", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    // ---------- Inscription ----------
+
+    public void afficherInscription() {
+        photo.setPhoto("photos/garage-cars.jpg");
+        titrePhoto.setText("<html>Un seul compte,<br><font color='#DCF247'><b>deux usages.</b></font></html>");
+        textePhoto.setText("<html><div style='width:430px'>Te garer en quelques clics et, si tu veux, louer ta place quand tu ne l'utilises pas.</div></html>");
+
+        Champ.Texte prenom = Champ.texte("Malek", UITheme.BLANC);
+        Champ.Texte nom = Champ.texte("Zouch", UITheme.BLANC);
+        Champ.Texte email = Champ.texte("malek@exemple.fr", UITheme.BLANC);
+        Champ.Texte telephone = Champ.texte("06 12 34 56 78", UITheme.BLANC);
+        Champ.MotDePasse motDePasse = Champ.motDePasse(UITheme.BLANC);
+        Champ.MotDePasse confirmation = Champ.motDePasse(UITheme.BLANC);
+        JLabel verification = new JLabel(" ");
+        verification.setFont(UITheme.texte(14, true));
+
+        // Indique en direct si les deux mots de passe sont identiques
+        DocumentListener ecoute = new DocumentListener() {
+            private void maj() {
+                String a = motDePasse.valeur();
+                String b = confirmation.valeur();
+                if (b.isEmpty()) {
+                    verification.setIcon(null);
+                    verification.setText(" ");
+                } else if (a.equals(b)) {
+                    verification.setIcon(Icones.coche(15, UITheme.VERT));
+                    verification.setForeground(UITheme.VERT);
+                    verification.setText("Les deux mots de passe sont identiques");
+                } else {
+                    verification.setIcon(null);
+                    verification.setForeground(UITheme.ROUGE);
+                    verification.setText("Les deux mots de passe sont différents");
+                }
             }
-        });
-        form.add(login);
-        form.add(Box.createVerticalStrut(18));
-        JButton guest = new JButton("<html><u>Continuer sans compte</u></html>");
-        guest.setBorderPainted(false);
-        guest.setContentAreaFilled(false);
-        guest.addActionListener(e -> navigate.accept(Router.Screen.GUEST));
-        guest.setAlignmentX(Component.CENTER_ALIGNMENT);
-        form.add(guest);
-    }
 
-    private void buildSignup(java.util.function.Consumer<Router.Screen> navigate) {
-        JPanel tabs = tabs();
-        form.add(tabs);
-        form.add(Box.createVerticalStrut(28));
-        JLabel title = UITheme.title("Créer un compte");
-        title.setFont(new Font("Century Gothic", Font.BOLD, 32));
-        form.add(title);
-        form.add(required());
-        form.add(Box.createVerticalStrut(18));
+            public void insertUpdate(DocumentEvent e) { maj(); }
+            public void removeUpdate(DocumentEvent e) { maj(); }
+            public void changedUpdate(DocumentEvent e) { maj(); }
+        };
+        motDePasse.getDocument().addDocumentListener(ecoute);
+        confirmation.getDocument().addDocumentListener(ecoute);
+        verification.setIconTextGap(8);
 
-        JTextField prenom = UITheme.field("Malek");
-        JTextField nom = UITheme.field("Zouch");
-        JTextField email = UITheme.field("malek@exemple.fr");
-        JTextField telephone = UITheme.field("06 12 34 56 78");
-        JPasswordField motDePasse = passwordField();
-        JPasswordField confirmation = passwordField();
-
-        JPanel names = new JPanel(new GridLayout(1, 2, 14, 0));
-        names.setOpaque(false);
-        names.add(labeled("Prénom", prenom));
-        names.add(labeled("Nom", nom));
-        form.add(names);
-        form.add(Box.createVerticalStrut(12));
-        form.add(labeled("Email", email));
-        form.add(Box.createVerticalStrut(12));
-        JPanel contact = new JPanel(new GridLayout(1, 2, 14, 0));
-        contact.setOpaque(false);
-        contact.add(labeled("Téléphone", telephone));
-        contact.add(labeled("Mot de passe", motDePasse));
-        form.add(contact);
-        form.add(Box.createVerticalStrut(12));
-        form.add(labeled("Confirmer le mot de passe", confirmation));
-        JLabel match = new JLabel("8 caractères minimum");
-        match.setForeground(UITheme.MUTED);
-        form.add(match);
-        form.add(Box.createVerticalStrut(18));
-        JButton signup = UITheme.button("Créer mon compte", true);
-        signup.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
-        signup.addActionListener(e -> {
-            String mdp = new String(motDePasse.getPassword());
-            if (!mdp.equals(new String(confirmation.getPassword()))) {
+        Pile f = new Pile();
+        f.ajouterNaturel(onglets(true));
+        f.espace(26);
+        f.ajouter(UITheme.titreSection("Créer un compte", 34));
+        f.espace(8);
+        f.ajouter(UITheme.mentionObligatoire("Champ obligatoire"));
+        f.espace(20);
+        f.ajouter(UITheme.grille(2, 16,
+                UITheme.champ("Prénom", true, prenom), UITheme.champ("Nom", true, nom),
+                UITheme.champ("Email", true, email), UITheme.champ("Téléphone", true, telephone),
+                UITheme.champ("Mot de passe", true, motDePasse), UITheme.champ("Confirmer le mot de passe", true, confirmation)));
+        f.espace(12);
+        f.ajouter(verification);
+        f.espace(14);
+        Bouton creer = new Bouton("Créer mon compte", Bouton.Style.NOIR).marges(18, 22).taille(17);
+        creer.action(() -> {
+            if (!motDePasse.valeur().equals(confirmation.valeur())) {
                 JOptionPane.showMessageDialog(this, "Les deux mots de passe sont différents.", "Inscription impossible", JOptionPane.WARNING_MESSAGE);
                 return;
             }
             try {
-                // POST /api/v1/auth/inscription
-                Utilisateur user = GareoContext.getInstance().getApi().inscription(prenom.getText().trim(), nom.getText().trim(),
-                        email.getText().trim(), telephone.getText().trim(), mdp);
-                GareoContext.getInstance().setUtilisateur(user);
-                navigate.accept(Router.Screen.SEARCH);
+                Utilisateur u = GareoContext.getInstance().getApi().inscription(prenom.getText().trim(), nom.getText().trim(),
+                        email.getText().trim(), telephone.getText().trim(), motDePasse.valeur());
+                GareoContext.getInstance().setUtilisateur(u);
+                navigate.accept(Screen.HOME);
             } catch (ApiClient.ErreurApi ex) {
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Inscription impossible", JOptionPane.WARNING_MESSAGE);
             }
         });
-        form.add(signup);
-        form.add(Box.createVerticalStrut(14));
-        JLabel already = new JLabel("<html>Déjà inscrit ? <u>Se connecter</u></html>");
-        already.setAlignmentX(Component.CENTER_ALIGNMENT);
-        already.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override public void mouseClicked(java.awt.event.MouseEvent e) { showLogin(navigate); }
-        });
-        form.add(already);
+        f.ajouter(creer);
+        f.espace(16);
+        Ligne deja = new Ligne(6);
+        deja.ajouter(UITheme.texte("Déjà inscrit ?", 15, false, UITheme.TEXTE_DOUX));
+        deja.ajouter(UITheme.lien("Se connecter", 15, UITheme.TEXTE, this::afficherConnexion));
+        f.ajouterCentre(deja);
+        afficherFormulaire(f, 580);
     }
 
-    private JPanel tabs() {
-        JPanel tabs = new JPanel(new FlowLayout(FlowLayout.CENTER, 18, 9));
-        tabs.setBackground(Color.WHITE);
-        tabs.setBorder(new EmptyBorder(4, 8, 4, 8));
-        tabs.add(loginTab);
-        tabs.add(signupTab);
-        return tabs;
-    }
+    // ---------- Outils ----------
 
-    private JLabel required() {
-        JLabel required = new JLabel("* Champ obligatoire");
-        required.setForeground(UITheme.MUTED);
-        return required;
-    }
-
-    /** Un libellé au-dessus d'un champ de saisie. */
-    private JPanel labeled(String label, JComponent field) {
-        JPanel panel = new JPanel();
-        panel.setOpaque(false);
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.add(new JLabel(label));
-        field.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
-        panel.add(field);
-        return panel;
-    }
-
-    private JPasswordField passwordField() {
-        JPasswordField password = new JPasswordField();
-        password.setMaximumSize(new Dimension(Integer.MAX_VALUE, 62));
-        password.setBackground(UITheme.FIELD);
-        password.setBorder(new EmptyBorder(12, 14, 12, 14));
-        return password;
-    }
-
-    private static class PhotoPanel extends JPanel {
-        private final ImageIcon image = UITheme.asset("photos/garage-empty-teal.jpg", 900, 900);
-        PhotoPanel() { setLayout(new BorderLayout()); setOpaque(false); }
-        @Override protected void paintComponent(Graphics graphics) {
-            super.paintComponent(graphics);
-            Graphics2D g = (Graphics2D) graphics.create();
-            int width = getWidth(), height = getHeight();
-            double scale = Math.max((double) width / image.getIconWidth(), (double) height / image.getIconHeight());
-            int iw = (int) (image.getIconWidth() * scale), ih = (int) (image.getIconHeight() * scale);
-            g.drawImage(image.getImage(), (width - iw) / 2, (height - ih) / 2, iw, ih, null);
-            g.setColor(new Color(0, 0, 0, 125));
-            g.fillRect(0, 0, width, height);
-            g.setColor(Color.WHITE);
-            g.setFont(new Font("SansSerif", Font.PLAIN, 42));
-            g.drawString("Content de", 55, height - 130);
-            g.setColor(UITheme.TEAL);
-            g.setFont(new Font("SansSerif", Font.BOLD, 48));
-            g.drawString("te revoir.", 55, height - 75);
-            g.dispose();
+    /** Les deux onglets « Se connecter / Créer un compte » dans une pilule blanche. */
+    private JComponent onglets(boolean inscription) {
+        Bouton connexion = new Bouton("Se connecter", inscription ? Bouton.Style.TEXTE : Bouton.Style.NOIR).marges(11, 20).taille(15.5f);
+        Bouton creation = new Bouton("Créer un compte", inscription ? Bouton.Style.NOIR : Bouton.Style.TEXTE).marges(11, 20).taille(15.5f);
+        if (inscription) {
+            connexion.setForeground(UITheme.TEXTE_DOUX);
+        } else {
+            creation.setForeground(UITheme.TEXTE_DOUX);
         }
+        connexion.action(this::afficherConnexion);
+        creation.action(this::afficherInscription);
+        Ligne l = new Ligne(4);
+        l.ajouter(connexion);
+        l.ajouter(creation);
+        Carte pilule = new Carte(UITheme.BLANC).rayon(60).marge(5, 5);
+        pilule.add(l);
+        return pilule;
+    }
+
+    private void afficherFormulaire(JComponent formulaire, int largeur) {
+        droite.removeAll();
+        Carte cadre = new Carte(null).largeur(largeur);
+        cadre.add(formulaire);
+        droite.add(cadre);
+        droite.revalidate();
+        droite.repaint();
     }
 }

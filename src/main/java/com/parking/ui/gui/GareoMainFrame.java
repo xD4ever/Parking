@@ -1,84 +1,218 @@
 package com.parking.ui.gui;
 
+import com.parking.modele.utilisateur.Utilisateur;
+import com.parking.ui.gui.Router.Screen;
 import com.parking.ui.gui.views.*;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.EnumMap;
+import java.util.Map;
 
+/**
+ * Fenêtre principale : un en-tête noir (qui change selon l'écran) et les écrans empilés (CardLayout).
+ */
 public class GareoMainFrame extends JFrame {
-    private final CardLayout cards = new CardLayout();
-    private final JPanel content = new JPanel(cards);
-    private final JPanel navigation = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+    private final CardLayout cartes = new CardLayout();
+    private final JPanel contenu = new JPanel(cartes);
+    private final JPanel entete = new JPanel(new BorderLayout());
+    private final Map<Screen, JComponent> ecrans = new EnumMap<>(Screen.class);
+    private Screen courant = Screen.HOME;
 
     public GareoMainFrame() {
         UITheme.apply();
-        setTitle("Gareo — Le parking, autrement");
+        setTitle("Garéo — Ta place, sans tourner en rond");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(900, 650));
-        setSize(1280, 820);
-        setResizable(true);
+        setMinimumSize(new Dimension(1100, 700));
+        setSize(1440, 900);
         setLocationRelativeTo(null);
 
-        content.setBackground(UITheme.CREAM);
-        content.add(new OnboardingView(this::show), Router.Screen.HOME.name());
-        content.add(new AuthView(this::show), Router.Screen.AUTH.name());
-        content.add(new RecherchePlacesView(this::show), Router.Screen.SEARCH.name());
-        content.add(new ReservationsView(this::show), Router.Screen.RESERVATIONS.name());
-        content.add(new VehiculesView(this::show), Router.Screen.VEHICLES.name());
-        content.add(new VehiculesView(this::show), Router.Screen.PROFILE.name());
-        content.add(new ProSpaceView(this::show), Router.Screen.PRO.name());
-        content.add(new PlaceDetailView(this::show), Router.Screen.DETAIL.name());
-        content.add(new PaiementView(this::show), Router.Screen.PAYMENT.name());
-        content.add(new LiveTrackingView(this::show), Router.Screen.LIVE.name());
-        content.add(new ModeInviteView(this::show), Router.Screen.GUEST.name());
+        enregistrer(Screen.HOME, new OnboardingView(this::show));
+        enregistrer(Screen.AUTH, new AuthView(this::show));
+        enregistrer(Screen.PROFILE, new VehiculesView(this::show));
+        enregistrer(Screen.SEARCH, new RecherchePlacesView(this::show));
+        enregistrer(Screen.DETAIL, new PlaceDetailView(this::show));
+        enregistrer(Screen.RESERVATIONS, new ReservationsView(this::show));
+        enregistrer(Screen.LIVE, new LiveTrackingView(this::show));
+        enregistrer(Screen.ADD_PLACE, new LouerPlaceView(this::show));
+        enregistrer(Screen.LOUEUR, new EspaceLoueurView(this::show));
+        enregistrer(Screen.PRO, new ProSpaceView(this::show));
+        enregistrer(Screen.EVENTS, new EvenementView(this::show));
+        enregistrer(Screen.ADMIN, new AdminView(this::show));
+        enregistrer(Screen.FUTURE, new VisionFutureView(this::show));
 
+        entete.setBackground(UITheme.NOIR);
         setLayout(new BorderLayout());
-        add(header(), BorderLayout.NORTH);
-        add(content, BorderLayout.CENTER);
-        show(Router.Screen.HOME);
+        add(entete, BorderLayout.NORTH);
+        add(contenu, BorderLayout.CENTER);
+        show(Screen.HOME);
     }
 
-    private JPanel header() {
-        JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(UITheme.BLACK);
-        header.setPreferredSize(new Dimension(0, 72));
-        header.setBorder(BorderFactory.createEmptyBorder(12, 34, 12, 34));
-        JLabel logo = new JLabel("<html><span style='background:#DDFF27;color:#0C0C0C;padding:8px 10px;border-radius:10px'>P</span>&nbsp; <b>Garéo</b></html>");
-        logo.setFont(new Font("Century Gothic", Font.BOLD, 22));
-        logo.setForeground(Color.WHITE);
-        logo.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        logo.addMouseListener(new java.awt.event.MouseAdapter() {
-            public void mouseClicked(java.awt.event.MouseEvent e) { show(Router.Screen.HOME); }
+    private void enregistrer(Screen ecran, JComponent vue) {
+        ecrans.put(ecran, vue);
+        contenu.add(vue, ecran.name());
+    }
+
+    /** Affiche un écran : met à jour l'en-tête puis rafraîchit l'écran s'il le demande. */
+    public void show(Screen ecran) {
+        courant = ecran;
+        construireEntete(ecran);
+        JComponent vue = ecrans.get(ecran);
+        if (vue instanceof Router.Rafraichissable) {
+            ((Router.Rafraichissable) vue).rafraichir();
+        }
+        cartes.show(contenu, ecran.name());
+        contenu.revalidate();
+        contenu.repaint();
+    }
+
+    public Screen ecranCourant() {
+        return courant;
+    }
+
+    /** Accès direct à une vue (utilisé pour les captures d'écran de contrôle). */
+    public JComponent vue(Screen ecran) {
+        return ecrans.get(ecran);
+    }
+
+    // ---------- En-tête ----------
+
+    private void construireEntete(Screen ecran) {
+        entete.removeAll();
+        entete.setVisible(ecran.entete != Router.Entete.AUCUN);
+        if (ecran.entete == Router.Entete.AUCUN) {
+            return;
+        }
+        Ligne gauche = new Ligne(26);
+        gauche.ajouter(logo(Color.WHITE, () -> show(Screen.HOME)));
+        Ligne droite = new Ligne(12);
+
+        switch (ecran.entete) {
+            case PRO:
+                gauche.ajouter(new Etiquette("Espace pro", Etiquette.Style.LIME));
+                boolean tableauDeBord = ecran == Screen.EVENTS;
+                gauche.ajouter(onglet(Icones.maison(18, Color.WHITE), tableauDeBord ? "Tableau de bord" : "Accueil", ecran, Screen.PRO));
+                gauche.ajouter(onglet(Icones.calendrier(18, Color.WHITE), "Événements", ecran, Screen.EVENTS));
+                gauche.ajouter(onglet(Icones.plusCercle(18, Color.WHITE), "Ajouter des places", ecran, Screen.ADD_PLACE));
+                if (tableauDeBord) {
+                    droite.ajouter(UITheme.texte("Stade Nord", 15, true, new Color(0xDADAD5)));
+                } else {
+                    ajouterCompte(droite, false);
+                }
+                break;
+            case ADMIN:
+                gauche.ajouter(new Etiquette("Administration", Etiquette.Style.LIME));
+                gauche.ajouter(onglet(null, "Places à vérifier", ecran, Screen.ADMIN));
+                gauche.ajouter(onglet(null, "Utilisateurs", ecran, Screen.ADMIN));
+                gauche.ajouter(onglet(null, "Réservations", ecran, Screen.ADMIN));
+                Bouton sortir = new Bouton("Se déconnecter", Bouton.Style.TEXTE).taille(15);
+                sortir.setForeground(new Color(0xDADAD5));
+                sortir.action(this::deconnecter);
+                droite.ajouter(sortir);
+                break;
+            default:
+                gauche.ajouter(onglet(Icones.maison(18, Color.WHITE), "Accueil", ecran, Screen.HOME));
+                gauche.ajouter(onglet(Icones.calendrier(18, Color.WHITE), "Mes réservations", ecran, Screen.RESERVATIONS));
+                gauche.ajouter(onglet(Icones.plusCercle(18, Color.WHITE), "Ajouter un parking", ecran, Screen.ADD_PLACE));
+                ajouterCompte(droite, ecran == Screen.PROFILE || ecran == Screen.LOUEUR);
+        }
+
+        JPanel barre = new JPanel(new BorderLayout());
+        barre.setOpaque(false);
+        barre.add(gauche, BorderLayout.WEST);
+        barre.add(droite, BorderLayout.EAST);
+        Page.Bande bande = new Page.Bande(barre, UITheme.NOIR, 13, 13);
+        entete.add(bande, BorderLayout.CENTER);
+        entete.revalidate();
+        entete.repaint();
+    }
+
+    /** À droite : « Se connecter / Créer un compte » ou « Compte » + initiales. */
+    private void ajouterCompte(Ligne droite, boolean anneau) {
+        Utilisateur u = GareoContext.getInstance().getUtilisateur();
+        if (u == null) {
+            droite.ajouter(new Bouton("Se connecter", Bouton.Style.SOMBRE).marges(10, 18)
+                    .action(() -> ouvrirAuth(false)));
+            droite.ajouter(new Bouton("Créer un compte", Bouton.Style.LIME).marges(10, 18)
+                    .action(() -> ouvrirAuth(true)));
+            return;
+        }
+        JLabel compte = UITheme.texte("Compte", 15, true, Color.WHITE);
+        JComponent avatar = UITheme.avatar(GareoContext.initiales(u), anneau ? 52 : 44, UITheme.LIME, UITheme.NOIR, anneau);
+        Ligne bloc = new Ligne(10);
+        bloc.ajouter(compte);
+        bloc.ajouter(avatar);
+        bloc.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        bloc.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                show("ADMIN".equals(u.getRole()) ? Screen.ADMIN : Screen.PROFILE);
+            }
         });
-        navigation.setBackground(UITheme.BLACK);
-        addNav("⌂  Accueil", Router.Screen.HOME);
-        addNav("▣  Mes réservations", Router.Screen.RESERVATIONS);
-        addNav("⊕  Ajouter un parking", Router.Screen.PRO);
-        JButton login = UITheme.button("Se connecter", false);
-        login.addActionListener(e -> show(Router.Screen.AUTH));
-        navigation.add(login);
-        JButton account = UITheme.button("Créer un compte", true);
-        account.addActionListener(e -> show(Router.Screen.AUTH));
-        navigation.add(account);
-        header.add(logo, BorderLayout.WEST);
-        header.add(navigation, BorderLayout.EAST);
-        return header;
+        droite.ajouter(bloc);
     }
 
-    private void addNav(String text, Router.Screen screen) {
-        JButton button = new JButton(text);
-        button.setBorder(new EmptyBorder(10, 12, 10, 12));
-        button.setContentAreaFilled(false);
-        button.setForeground(Color.WHITE);
-        button.setFocusPainted(false);
-        button.setFont(UITheme.BODY_BOLD);
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        button.addActionListener(e -> show(screen));
-        navigation.add(button);
+    private JComponent onglet(Icon icone, String texte, Screen ecranCourant, Screen cible) {
+        boolean actif = texte.equals(ecranCourant.ongletActif);
+        JLabel l = new JLabel(texte, icone, SwingConstants.LEFT);
+        l.setIconTextGap(9);
+        l.setFont(UITheme.texte(15, true));
+        l.setForeground(actif ? Color.WHITE : new Color(0xDADAD5));
+        l.setBorder(actif
+                ? BorderFactory.createCompoundBorder(new EmptyBorder(6, 0, 0, 0), BorderFactory.createMatteBorder(0, 0, 2, 0, UITheme.LIME))
+                : new EmptyBorder(6, 0, 2, 0));
+        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        l.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                show(cible);
+            }
+        });
+        return l;
     }
 
-    public void show(Router.Screen screen) {
-        cards.show(content, screen.name());
+    /** Logo « P Garéo ». */
+    public static JComponent logo(Color couleurTexte, Runnable action) {
+        Ligne l = new Ligne(11);
+        JComponent carre = new JComponent() {
+            {
+                setPreferredSize(new Dimension(40, 40));
+            }
+
+            @Override
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = UITheme.lisse(g0);
+                g.setColor(UITheme.LIME);
+                g.fillRoundRect(0, 0, 40, 40, 12, 12);
+                g.setColor(UITheme.NOIR);
+                g.setFont(UITheme.texte(20, true));
+                FontMetrics fm = g.getFontMetrics();
+                g.drawString("P", (40 - fm.stringWidth("P")) / 2, (40 + fm.getAscent() - fm.getDescent()) / 2);
+                g.dispose();
+            }
+        };
+        l.ajouter(carre);
+        l.ajouter(UITheme.texte("Garéo", 21, true, couleurTexte));
+        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        l.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                action.run();
+            }
+        });
+        return l;
+    }
+
+    private void ouvrirAuth(boolean inscription) {
+        GareoContext.getInstance().setInscriptionDemandee(inscription);
+        show(Screen.AUTH);
+    }
+
+    private void deconnecter() {
+        GareoContext.getInstance().deconnecter();
+        show(Screen.HOME);
     }
 }

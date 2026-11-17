@@ -1,164 +1,264 @@
 package com.parking.ui.gui.views;
 
-import com.parking.ui.gui.Router;
-import com.parking.ui.gui.UITheme;
+import com.parking.ui.gui.*;
+import com.parking.ui.gui.Router.Screen;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.border.LineBorder;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.util.List;
+import java.util.function.Consumer;
 
-public class RecherchePlacesView extends JPanel {
-    public RecherchePlacesView(java.util.function.Consumer<Router.Screen> navigate) {
-        setLayout(new BorderLayout(0, 0));
-        setBackground(UITheme.CREAM);
+/** Résultats de recherche (maquette p.5) : critères en haut, liste des places à gauche, carte à droite. */
+public class RecherchePlacesView extends JPanel implements Router.Rafraichissable {
 
-        JPanel filters = new JPanel(new BorderLayout(12, 0));
-        filters.setBackground(Color.WHITE);
-        filters.setBorder(new EmptyBorder(10, 34, 10, 34));
-        JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        chips.setOpaque(false);
-        chips.add(chip("⌖  Gare de Valenciennes", false));
-        chips.add(chip("Jeu. 5 nov. · 14:00 → 17:00", false));
-        chips.add(chip("⚡  Renault Zoé", true));
-        chips.add(chip("Type : compatibles", false));
-        filters.add(chips, BorderLayout.CENTER);
-        JButton modify = UITheme.button("Modifier la recherche", true);
-        filters.add(modify, BorderLayout.EAST);
-        add(filters, BorderLayout.NORTH);
-
-        JPanel body = new JPanel(new BorderLayout(26, 0));
-        body.setOpaque(false);
-        body.setBorder(new EmptyBorder(28, 34, 24, 34));
-        body.add(resultList(navigate), BorderLayout.WEST);
-        body.add(new MapPanel(), BorderLayout.CENTER);
-        add(body, BorderLayout.CENTER);
+    /** Place affichée : position sur la carte en fraction de la largeur/hauteur (x, y). */
+    record Resultat(String nom, String details, boolean electrique, long tarifCentimes, double x, double y) {
     }
 
-    private JPanel resultList(java.util.function.Consumer<Router.Screen> navigate) {
-        JPanel list = new JPanel();
-        list.setOpaque(false);
-        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
-        list.setPreferredSize(new Dimension(535, 0));
+    /** Données de démonstration (les mêmes que la maquette). */
+    static final List<Resultat> PLACES = List.of(
+            new Resultat("Parking Gare · B14", "Électrique · recharge dispo · 350 m", true, 250, 0.62, 0.38),
+            new Resultat("Garage rue Lomprez · Place 3", "Standard · particulier · 500 m", false, 180, 0.22, 0.28),
+            new Resultat("Parking Centre · C02", "Standard · public · 700 m", false, 200, 0.80, 0.60),
+            new Resultat("Hôtel de ville · niveau -1", "Électrique · public · 900 m", true, 240, 0.34, 0.78));
 
-        JPanel heading = new JPanel(new BorderLayout());
-        heading.setOpaque(false);
-        JLabel count = new JLabel("14 places libres");
-        count.setFont(new Font("Century Gothic", Font.BOLD, 28));
-        JLabel sort = new JLabel("Triées par distance");
-        sort.setForeground(UITheme.MUTED);
-        heading.add(count, BorderLayout.WEST);
-        heading.add(sort, BorderLayout.EAST);
-        list.add(heading);
-        list.add(Box.createVerticalStrut(18));
-        list.add(place("⚡", "Parking Gare · B14", "Électrique · recharge dispo · 350 m", "7,50 €", "2,50 €/h", true, navigate));
-        list.add(Box.createVerticalStrut(12));
-        list.add(place("▣", "Garage rue Lomprez ·\nPlace 3", "Standard · particulier · 500 m", "5,40 €", "1,80 €/h", false, navigate));
-        list.add(Box.createVerticalStrut(12));
-        list.add(place("▣", "Parking Centre · C02", "Standard · public · 700 m", "6,00 €", "2,00 €/h", false, navigate));
-        list.add(Box.createVerticalStrut(12));
-        list.add(place("⚡", "Hôtel de ville · niveau -1", "Électrique · public · 900 m", "7,20 €", "2,40 €/h", false, navigate));
-        return list;
+    private final Consumer<Screen> navigate;
+    private final Ligne criteres = new Ligne(10);
+    private final Pile liste = new Pile();
+    private final Carte carte = new CartePlan();
+    private int selection = 0;
+
+    public RecherchePlacesView(Consumer<Screen> navigate) {
+        this.navigate = navigate;
+        setLayout(new BorderLayout());
+        setBackground(UITheme.FOND);
+
+        // Bandeau blanc des critères
+        JPanel barre = new JPanel(new BorderLayout());
+        barre.setOpaque(false);
+        barre.add(criteres, BorderLayout.CENTER);
+        barre.add(new Bouton("Modifier la recherche", Bouton.Style.NOIR).marges(12, 22).taille(15.5f)
+                .action(() -> navigate.accept(Screen.HOME)), BorderLayout.EAST);
+        add(new Page.Bande(barre, UITheme.BLANC, 14, 14), BorderLayout.NORTH);
+
+        // Liste + carte
+        JPanel corps = new JPanel(new BorderLayout(24, 0));
+        corps.setOpaque(false);
+        JScrollPane defile = Page.pleineLargeur(liste, UITheme.FOND);
+        defile.setPreferredSize(new Dimension(420, 10));
+        corps.add(defile, BorderLayout.WEST);
+        corps.add(carte, BorderLayout.CENTER);
+        add(new Page.Bande(corps, UITheme.FOND, 22, 24), BorderLayout.CENTER);
+        rafraichir();
     }
 
-    private JPanel place(String icon, String name, String details, String price, String hourly,
-                         boolean selected, java.util.function.Consumer<Router.Screen> navigate) {
-        JPanel card = new JPanel(new BorderLayout(18, 0));
-        card.setBackground(selected ? UITheme.BLACK : Color.WHITE);
-        card.setBorder(new LineBorder(selected ? UITheme.TEAL : Color.WHITE, selected ? 2 : 1, true));
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 135));
-        card.setBorder(new javax.swing.border.CompoundBorder(
-                new LineBorder(selected ? UITheme.TEAL : Color.WHITE, selected ? 2 : 1, true),
-                new EmptyBorder(18, 18, 18, 18)));
+    @Override
+    public void rafraichir() {
+        GareoContext.Recherche r = GareoContext.getInstance().getRecherche();
+        criteres.removeAll();
+        criteres.ajouter(critere(r.destination(), Bouton.Style.GRIS, Icones.epingle(17, UITheme.TEXTE)));
+        criteres.ajouter(critere(Formats.creneau(r.debut(), r.heures()), Bouton.Style.GRIS, null));
+        criteres.ajouter(critere(VehiculesView.libelleType(r.typeVehicule()), Bouton.Style.LIME,
+                "ELECTRIQUE".equals(r.typeVehicule()) ? Icones.eclair(16, UITheme.NOIR) : Icones.voiture(16, UITheme.NOIR)));
+        criteres.ajouter(critere("Type : compatibles", Bouton.Style.CONTOUR_CLAIR, null));
+        construireListe();
+    }
 
-        JLabel marker = new JLabel(icon, SwingConstants.CENTER);
-        marker.setOpaque(true);
-        marker.setBackground(selected ? UITheme.TEAL : UITheme.FIELD);
-        marker.setForeground(UITheme.BLACK);
-        marker.setFont(new Font("SansSerif", Font.BOLD, 26));
-        marker.setPreferredSize(new Dimension(88, 88));
-        card.add(marker, BorderLayout.WEST);
+    private static Bouton critere(String texte, Bouton.Style style, Icones.Icone icone) {
+        Bouton b = new Bouton(texte, style).marges(12, 20).taille(15.5f);
+        if (icone != null) {
+            b.icone(icone);
+        }
+        return b;
+    }
 
-        JPanel copy = new JPanel();
-        copy.setOpaque(false);
-        copy.setLayout(new BoxLayout(copy, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel("<html>" + name.replace("\n", "<br>") + "</html>");
-        title.setFont(new Font("Century Gothic", Font.BOLD, 18));
-        title.setForeground(selected ? Color.WHITE : UITheme.INK);
-        copy.add(title);
-        JLabel detail = new JLabel(details);
-        detail.setForeground(selected ? new Color(215, 215, 210) : UITheme.MUTED);
-        copy.add(detail);
-        card.add(copy, BorderLayout.CENTER);
+    private void construireListe() {
+        GareoContext.Recherche r = GareoContext.getInstance().getRecherche();
+        liste.removeAll();
+        Ligne entete = new Ligne(10);
+        entete.ajouter(UITheme.titreSection(PLACES.size() + " places libres", 29));
+        entete.pousser();
+        entete.ajouter(UITheme.texte("Triées par distance", 14.5f, false, UITheme.TEXTE_DOUX));
+        liste.ajouter(entete);
+        liste.espace(14);
+        for (int i = 0; i < PLACES.size(); i++) {
+            liste.ajouter(carteResultat(PLACES.get(i), i, r.heures()));
+            liste.espace(12);
+        }
+        liste.revalidate();
+        liste.repaint();
+        carte.repaint();
+    }
 
-        JPanel pricePanel = new JPanel();
-        pricePanel.setOpaque(false);
-        pricePanel.setLayout(new BoxLayout(pricePanel, BoxLayout.Y_AXIS));
-        JLabel total = new JLabel(price);
-        total.setFont(new Font("Century Gothic", Font.BOLD, 20));
-        total.setForeground(selected ? Color.WHITE : UITheme.INK);
-        total.setAlignmentX(Component.RIGHT_ALIGNMENT);
-        JLabel rate = new JLabel(hourly);
-        rate.setForeground(selected ? new Color(215, 215, 210) : UITheme.MUTED);
-        rate.setAlignmentX(Component.RIGHT_ALIGNMENT);
-        pricePanel.add(total);
-        pricePanel.add(rate);
-        card.add(pricePanel, BorderLayout.EAST);
-        card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        card.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
-                navigate.accept(Router.Screen.DETAIL);
+    /** Une place dans la liste : noire avec bord lime si elle est sélectionnée. */
+    private JComponent carteResultat(Resultat p, int index, int heures) {
+        boolean choisie = index == selection;
+        Color texte = choisie ? Color.WHITE : UITheme.TEXTE;
+        Icon icone = p.electrique() ? Icones.eclair(26, UITheme.NOIR) : Icones.voiture(26, new Color(0x55564F));
+
+        Ligne l = new Ligne(16);
+        l.ajouter(UITheme.pastille(icone, 70, choisie ? UITheme.LIME : UITheme.GRIS_TAG, 16));
+        Pile noms = new Pile();
+        noms.ajouter(UITheme.paragraphe("<b>" + p.nom() + "</b>", 17, texte, 190));
+        noms.espace(3);
+        noms.ajouter(UITheme.paragraphe(p.details(), 14, choisie ? UITheme.TEXTE_SUR_NOIR : UITheme.TEXTE_DOUX, 190));
+        l.ajouterEtire(noms);
+        Pile prix = new Pile();
+        JLabel total = UITheme.texte(Formats.euros(p.tarifCentimes() * heures), 20, true, texte);
+        total.setFont(UITheme.titre(20, true));
+        prix.ajouterDroite(total);
+        prix.ajouterDroite(UITheme.texte(Formats.euros(p.tarifCentimes()) + "/h", 13.5f, false,
+                choisie ? UITheme.TEXTE_SUR_NOIR : UITheme.TEXTE_DOUX));
+        l.ajouter(prix);
+
+        Carte c = new Carte(choisie ? UITheme.NOIR : UITheme.BLANC).rayon(24).marge(18, 18);
+        if (choisie) {
+            c.bord(UITheme.LIME, 2f);
+        }
+        c.add(l);
+        c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        c.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                choisir(index);
             }
         });
-        return card;
+        return c;
     }
 
-    private JButton chip(String text, boolean selected) {
-        JButton button = UITheme.button(text, selected);
-        button.setForeground(selected ? UITheme.BLACK : UITheme.INK);
-        button.setBackground(selected ? UITheme.TEAL : UITheme.FIELD);
-        button.setBorder(new LineBorder(selected ? UITheme.TEAL : UITheme.FIELD, 1, true));
-        return button;
+    /** Premier clic : sélectionne la place ; second clic : ouvre son détail. */
+    private void choisir(int index) {
+        if (index == selection) {
+            navigate.accept(Screen.DETAIL);
+            return;
+        }
+        selection = index;
+        construireListe();
     }
 
-    private static final class MapPanel extends JPanel {
-        MapPanel() {
-            setOpaque(false);
-            setPreferredSize(new Dimension(720, 0));
-            setBorder(new EmptyBorder(0, 0, 0, 0));
+    // ---------- Carte (plan stylisé) ----------
+
+    private class CartePlan extends Carte {
+        CartePlan() {
+            super(UITheme.NOIR);
+            rayon(32);
+            setLayout(null);
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    for (int i = 0; i < PLACES.size(); i++) {
+                        Point p = position(PLACES.get(i));
+                        if (Math.abs(e.getX() - p.x) < 45 && Math.abs(e.getY() - p.y) < 22) {
+                            choisir(i);
+                            return;
+                        }
+                    }
+                }
+            });
         }
 
-        @Override protected void paintComponent(Graphics graphics) {
-            super.paintComponent(graphics);
-            Graphics2D g = (Graphics2D) graphics.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setColor(UITheme.BLACK);
-            g.fillRoundRect(0, 0, getWidth(), getHeight(), 30, 30);
-            g.setColor(new Color(38, 38, 36));
-            g.setStroke(new BasicStroke(12));
-            for (int x = -getHeight(); x < getWidth() + getHeight(); x += 260) {
-                g.drawLine(x, 0, x + 170, getHeight());
+        private Point position(Resultat r) {
+            return new Point((int) (r.x() * getWidth()), (int) (r.y() * getHeight()));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g0) {
+            super.paintComponent(g0);
+            Graphics2D g = UITheme.lisse(g0);
+            int w = getWidth();
+            int h = getHeight();
+            g.setClip(new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, 32, 32));
+
+            // routes
+            g.setColor(UITheme.SOMBRE_CARTE_2);
+            g.setStroke(new BasicStroke(22));
+            g.draw(new Line2D.Double(w * 0.10, 0, w * 0.18, h));
+            g.draw(new Line2D.Double(w * 0.33, 0, w * 0.41, h));
+            g.draw(new Line2D.Double(w * 0.78, 0, w * 0.72, h));
+            g.draw(new Line2D.Double(0, h * 0.25, w, h * 0.30));
+            g.draw(new Line2D.Double(0, h * 0.47, w, h * 0.55));
+            g.draw(new Line2D.Double(0, h * 0.83, w, h * 0.74));
+            g.setStroke(new BasicStroke(14));
+            g.draw(new Line2D.Double(w * 0.52, h * 0.18, w * 0.88, h * 0.95));
+            g.draw(new Line2D.Double(0, h * 0.65, w * 0.32, h * 0.64));
+            g.draw(new Line2D.Double(w * 0.88, h * 0.08, w, h * 0.16));
+
+            // position du conducteur et trajet vers la place choisie
+            Point moi = new Point((int) (w * 0.47), (int) (h * 0.67));
+            Point cible = position(PLACES.get(selection));
+            g.setColor(UITheme.LIME);
+            g.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1, new float[]{7, 9}, 0));
+            g.draw(new Line2D.Double(moi.x, moi.y, cible.x, cible.y + 24));
+            g.setColor(new Color(220, 242, 71, 45));
+            g.fill(new Ellipse2D.Double(moi.x - 40, moi.y - 40, 80, 80));
+            g.setColor(UITheme.LIME);
+            g.fill(new Ellipse2D.Double(moi.x - 12, moi.y - 12, 24, 24));
+            g.setColor(UITheme.NOIR);
+            g.setStroke(new BasicStroke(2));
+            g.draw(new Ellipse2D.Double(moi.x - 12, moi.y - 12, 24, 24));
+
+            // étiquettes de prix
+            for (int i = 0; i < PLACES.size(); i++) {
+                Point p = position(PLACES.get(i));
+                etiquette(g, p, Formats.euros(PLACES.get(i).tarifCentimes()), i == selection ? UITheme.LIME : Color.WHITE, UITheme.NOIR);
             }
-            for (int y = 110; y < getHeight(); y += 240) {
-                g.drawLine(0, y, getWidth(), y + 40);
-            }
-            marker(g, getWidth() * 0.62, getHeight() * 0.34, "2,50 €", true);
-            marker(g, getWidth() * 0.25, getHeight() * 0.26, "1,80 €", false);
-            marker(g, getWidth() * 0.78, getHeight() * 0.70, "2,00 €", false);
-            marker(g, getWidth() * 0.34, getHeight() * 0.85, "2,40 €", false);
-            g.setColor(UITheme.TEAL);
-            g.fillOval((int) (getWidth() * .42), (int) (getHeight() * .73), 24, 24);
+            etiquette(g, new Point((int) (w * 0.14), (int) (h * 0.58)), "Complet", new Color(0x2E2F2B), new Color(0xB9BAB4));
+
+            // zoom + / −
+            bouton(g, w - 42, 42, true);
+            bouton(g, w - 42, 100, false);
+
+            // légende
+            int ly = h - 54;
+            g.setColor(new Color(0x1A1A19));
+            g.fillRoundRect(18, ly, 296, 38, 16, 16);
+            g.setColor(UITheme.SOMBRE_BORD);
+            g.setStroke(new BasicStroke(1));
+            g.drawRoundRect(18, ly, 296, 38, 16, 16);
+            g.setFont(UITheme.texte(13.5f, false));
+            int x = 34;
+            x = legende(g, x, ly + 19, UITheme.LIME, "Sélectionnée");
+            x = legende(g, x, ly + 19, Color.WHITE, "Libre");
+            legende(g, x, ly + 19, new Color(0x6B6C67), "Complet");
             g.dispose();
         }
 
-        private void marker(Graphics2D g, double x, double y, String text, boolean selected) {
-            int width = 90;
-            g.setColor(selected ? UITheme.TEAL : Color.WHITE);
-            g.fillRoundRect((int) x - width / 2, (int) y - 22, width, 44, 16, 16);
-            g.setColor(UITheme.BLACK);
-            g.setFont(new Font("Century Gothic", Font.BOLD, 16));
-            FontMetrics metrics = g.getFontMetrics();
-            g.drawString(text, (int) x - metrics.stringWidth(text) / 2, (int) y + 6);
+        private void etiquette(Graphics2D g, Point centre, String texte, Color fond, Color couleur) {
+            g.setFont(UITheme.texte(15.5f, true));
+            FontMetrics fm = g.getFontMetrics();
+            int lw = fm.stringWidth(texte) + 28;
+            int lh = 38;
+            if (fond.equals(UITheme.LIME)) {
+                g.setColor(new Color(220, 242, 71, 60));
+                g.fillRoundRect(centre.x - lw / 2 - 6, centre.y - lh / 2 - 6, lw + 12, lh + 12, 20, 20);
+            }
+            g.setColor(fond);
+            g.fillRoundRect(centre.x - lw / 2, centre.y - lh / 2, lw, lh, 14, 14);
+            g.setColor(couleur);
+            g.drawString(texte, centre.x - fm.stringWidth(texte) / 2, centre.y + (fm.getAscent() - fm.getDescent()) / 2);
+        }
+
+        private void bouton(Graphics2D g, int cx, int cy, boolean plus) {
+            g.setColor(new Color(0x1A1A19));
+            g.fillOval(cx - 22, cy - 22, 44, 44);
+            g.setColor(UITheme.SOMBRE_BORD);
+            g.setStroke(new BasicStroke(1));
+            g.drawOval(cx - 22, cy - 22, 44, 44);
+            Icon i = plus ? Icones.plus(18, Color.WHITE) : Icones.moins(18, Color.WHITE);
+            i.paintIcon(this, g, cx - 9, cy - 9);
+        }
+
+        private int legende(Graphics2D g, int x, int y, Color point, String texte) {
+            g.setColor(point);
+            g.fillOval(x, y - 5, 10, 10);
+            g.setColor(new Color(0xDADAD5));
+            FontMetrics fm = g.getFontMetrics();
+            g.drawString(texte, x + 16, y + (fm.getAscent() - fm.getDescent()) / 2);
+            return x + 16 + fm.stringWidth(texte) + 18;
         }
     }
 }
