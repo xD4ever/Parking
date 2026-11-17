@@ -195,14 +195,6 @@ public class ReservationService {
         });
     }
 
-    /** Ancienne méthode utilisée par MenuConsole : réserve puis paie directement. */
-    public Reservation reserver(Utilisateur conducteur, Vehicule vehicule, PlaceParking place,
-                                LocalDateTime debut, LocalDateTime fin, String modePaiement) {
-        int heures = (int) Math.max(1, Duration.between(debut, fin).toHours());
-        Reservation r = creer(conducteur, place.getIdPlace(), vehicule.getImmatriculation(), debut, heures);
-        return payer(conducteur, r.getIdReservation(), modePaiement == null ? "CARTE_BANCAIRE" : modePaiement).reservation();
-    }
-
     public int getMinutesAttente() {
         return minutesAttente;
     }

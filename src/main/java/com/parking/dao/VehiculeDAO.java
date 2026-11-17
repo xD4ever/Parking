@@ -58,20 +58,6 @@ public class VehiculeDAO {
         }
     }
 
-    // --- Raccourcis sans connexion (utilisés par MenuConsole) ---
-
-    public List<Vehicule> trouverParUtilisateur(int idUtilisateur) {
-        return ConnexionBD.avec(conn -> trouverParUtilisateur(conn, idUtilisateur));
-    }
-
-    public boolean creer(Vehicule v) {
-        ConnexionBD.avec(conn -> {
-            creer(conn, v);
-            return null;
-        });
-        return true;
-    }
-
     private Vehicule mapper(ResultSet rs) throws SQLException {
         Utilisateur proprietaire = new Utilisateur();
         proprietaire.setIdUtilisateur(rs.getInt("id_utilisateur"));

@@ -129,16 +129,6 @@ public class PlaceParkingDAO {
         }
     }
 
-    // --- Raccourcis sans connexion (utilisés par MenuConsole) ---
-
-    public List<PlaceParking> trouverParLoueur(int idLoueur) {
-        return ConnexionBD.avec(conn -> trouverParLoueur(conn, idLoueur));
-    }
-
-    public List<PlaceParking> trouverToutes() {
-        return ConnexionBD.avec(this::trouverToutes);
-    }
-
     // --- Outils internes ---
 
     private PlaceParking premier(Connection conn, String sql, int id) throws SQLException {

@@ -200,12 +200,6 @@ public class ReservationDAO {
         }
     }
 
-    // --- Raccourci sans connexion (utilisé par MenuConsole) ---
-
-    public List<Reservation> trouverParUtilisateur(int idUtilisateur) {
-        return ConnexionBD.avec(conn -> trouverParUtilisateur(conn, idUtilisateur, null, 100, 0));
-    }
-
     // --- Outils internes ---
 
     private List<Integer> ids(Connection conn, String sql, Object cle, LocalDateTime debut, LocalDateTime fin) throws SQLException {

@@ -20,7 +20,6 @@ public class AuthService {
     private static final String HACHE_FACTICE = Hacheur.hacher("mot-de-passe-factice");
 
     private final UtilisateurDAO utilisateurDAO;
-    private Utilisateur utilisateurConnecte; // utilisé uniquement par MenuConsole
 
     public AuthService() {
         this(new UtilisateurDAO());
@@ -53,7 +52,6 @@ public class AuthService {
         if (u == null || !ok) {
             throw ErreurMetier.nonAuthentifie("IDENTIFIANTS_INCORRECTS", MESSAGE_IDENTIFIANTS);
         }
-        this.utilisateurConnecte = u;
         return u;
     }
 
@@ -109,19 +107,5 @@ public class AuthService {
 
     private static boolean estVide(String s) {
         return s == null || s.isBlank();
-    }
-
-    // --- Utilisé par MenuConsole (session locale) ---
-
-    public void deconnexion() {
-        this.utilisateurConnecte = null;
-    }
-
-    public Utilisateur getUtilisateurConnecte() {
-        return utilisateurConnecte;
-    }
-
-    public boolean estConnecte() {
-        return utilisateurConnecte != null;
     }
 }

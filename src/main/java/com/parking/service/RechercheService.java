@@ -93,12 +93,6 @@ public class RechercheService {
         });
     }
 
-    /** Ancienne signature utilisée par MenuConsole (recherche par zone texte). */
-    public List<PlaceParking> chercherPlacesLibres(String zone, LocalDateTime dateDebut, int dureeHeures, TypeVehicule typeVehicule) {
-        return chercher(null, null, null, zone, dateDebut, dureeHeures, typeVehicule)
-                .stream().map(Resultat::place).toList();
-    }
-
     public DetailPlace detailPlace(int idPlace) {
         return ConnexionBD.avec(conn -> {
             PlaceParking place = placeDAO.trouverParId(conn, idPlace);

@@ -3,29 +3,33 @@
 API REST Java 17 + Javalin + JDBC pur (PostgreSQL). Contrat partagé avec le front : [`src/main/resources/openapi.yaml`](src/main/resources/openapi.yaml)
 (aussi servi par l'API sur `GET /api/v1/openapi.yaml`).
 
-## Lancer l'API
+## Lancer l'application (API + interface Gareo)
 
-1. PostgreSQL 18 doit tourner. Créer la base (une seule fois) :
-   ```bash
-   psql -U postgres -c "CREATE DATABASE parking"
+1. Démarrer la base PostgreSQL. Au choix :
+   - **Docker** (base `parking_db`, utilisateur `parking_user`) : `docker compose -f src/docker-compose.yml up -d`
+   - **PostgreSQL installé sur le PC** : créer la base puis définir `DB_URL` / `DB_USER` :
+     ```bash
+     psql -U postgres -c "CREATE DATABASE parking_db"
+     ```
+2. Définir les variables d'environnement (IntelliJ : Run → Edit Configurations → Environment variables) :
    ```
-2. Définir les variables d'environnement (aucun secret dans le code) :
-   ```powershell
-   $env:DB_PASSWORD = "mot_de_passe_postgres"
-   $env:JWT_SECRET = "une-longue-chaine-aleatoire-de-32-caracteres-minimum"
-   $env:ADMIN_EMAIL = "admin@parking.fr"; $env:ADMIN_MOT_DE_PASSE = "Admin12345!"
+   DB_PASSWORD=parking_password;JWT_SECRET=une-longue-chaine-aleatoire-de-32-caracteres-minimum;ADMIN_EMAIL=admin@parking.fr;ADMIN_MOT_DE_PASSE=Admin12345!
    ```
-3. Lancer `com.parking.Main` dans IntelliJ, ou `mvn exec:java`.
-   Les tables sont créées automatiquement au démarrage (`schema.sql`, idempotent).
-4. Tester : http://localhost:7070/api/v1/sante → `{"statut":"OK"}`
+   (avec un PostgreSQL local, ajouter `DB_USER=postgres` et mettre son mot de passe dans `DB_PASSWORD`)
+3. Lancer `com.parking.Main` dans IntelliJ (ou `mvn exec:java`) : l'API démarre sur
+   http://localhost:7070/api/v1 puis la fenêtre Gareo s'ouvre. Les tables sont créées automatiquement (`schema.sql`).
 
-Ancien menu texte : lancer `Main` avec l'argument `--console`.
+Options de `Main` : `--api` (serveur seul), `--gui` (interface seule, l'API doit déjà tourner ; adresse via `API_URL`).
+
+L'interface **ne touche jamais la base** : elle appelle l'API REST via `ui/gui/ApiClient` (HTTP + JWT).
+Aujourd'hui la connexion et l'inscription sont branchées sur l'API ; les autres écrans affichent encore des données de maquette
+et se brancheront avec `GareoContext.getInstance().getApi().get("/places/recherche?...")`, etc. (routes dans `openapi.yaml`).
 
 ## Lancer les tests
 
 ```powershell
 psql -U postgres -c "CREATE DATABASE parking_test"
-$env:TEST_DB_PASSWORD = "mot_de_passe_postgres"
+$env:TEST_DB_PASSWORD = "mot_de_passe_postgres"   # avec Docker : TEST_DB_USER=parking_user, TEST_DB_PASSWORD=parking_password
 mvn test
 ```
 
@@ -38,7 +42,7 @@ mvn test
 ## Architecture
 
 ```
-front ──HTTP/JSON + JWT──> api/controleur ──> service ──> dao (JDBC + PreparedStatement) ──> PostgreSQL
+interface Gareo (ui/gui, Swing) ──HTTP/JSON + JWT──> api/controleur ──> service ──> dao (JDBC + PreparedStatement) ──> PostgreSQL
 ```
 
 | Package | Rôle | Responsable |
@@ -50,7 +54,7 @@ front ──HTTP/JSON + JWT──> api/controleur ──> service ──> dao (J
 | `dao` | ConnexionBD (HikariCP, transactions SERIALIZABLE), un DAO par table | Youssef |
 | `service` | AuthService, CompteService, RechercheService, ReservationService, LoueurService, AdminService, BanqueSimulee | équipe |
 | `api` | Application (démarrage, routes, erreurs), Securite (JWT + rôles), contrôleurs, DTO | équipe |
-| `ui` | MenuConsole (ancien menu texte) | équipe |
+| `ui/gui` | Interface Swing Gareo (écrans, thème) + `ApiClient` qui appelle l'API REST | équipe |
 
 ## Points clés du cahier des charges
 
