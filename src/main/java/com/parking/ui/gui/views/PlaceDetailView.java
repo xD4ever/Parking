@@ -4,7 +4,6 @@ import com.parking.ui.gui.*;
 import com.parking.ui.gui.Router.Screen;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.util.function.Consumer;
 
@@ -31,23 +30,12 @@ public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
         colonnes.add(partieGauche(), BorderLayout.CENTER);
         JPanel droite = new JPanel(new BorderLayout());
         droite.setOpaque(false);
-        droite.setBorder(new EmptyBorder(30, 0, 0, 0));
         droite.add(reservation(), BorderLayout.NORTH);
         colonnes.add(droite, BorderLayout.EAST);
 
-        Pile page = new Pile();
-        page.ajouterNaturel(lienRetour("Retour aux résultats", () -> navigate.accept(Screen.SEARCH)));
-        page.espace(6);
-        page.ajouter(colonnes);
-        add(Page.defilante(page, UITheme.FOND, 22, 48), BorderLayout.CENTER);
+        // le lien « ‹ page précédente » est ajouté au-dessus par la fenêtre (GareoMainFrame)
+        add(Page.defilante(colonnes, UITheme.FOND, 22, 48), BorderLayout.CENTER);
         rafraichir();
-    }
-
-    /** « ‹ Retour aux résultats » */
-    static JComponent lienRetour(String texte, Runnable action) {
-        Bouton b = new Bouton(texte, Bouton.Style.TEXTE).icone(Icones.chevronGauche(15, UITheme.TEXTE)).marges(6, 0).taille(15.5f);
-        b.action(action);
-        return b;
     }
 
     @Override

@@ -206,6 +206,27 @@ public final class UITheme {
         return p;
     }
 
+    /** Bouton rond « + » (lime) ou « − » (gris foncé), pour les compteurs sur fond noir. */
+    public static JComponent boutonRond(boolean plus, Runnable action) {
+        JButton b = new JButton(plus ? Icones.plus(20, NOIR) : Icones.moins(20, Color.WHITE)) {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = lisse(g0);
+                g.setColor(plus ? LIME : new Color(0x2E2F2B));
+                g.fillOval(0, 0, getWidth() - 1, getHeight() - 1);
+                g.dispose();
+                super.paintComponent(g0);
+            }
+        };
+        b.setPreferredSize(new Dimension(58, 58));
+        b.setContentAreaFilled(false);
+        b.setBorderPainted(false);
+        b.setFocusPainted(false);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.addActionListener(e -> action.run());
+        return b;
+    }
+
     /** Disque d'initiales (« MZ »). */
     public static JComponent avatar(String initiales, int taille, Color fond, Color texte, boolean anneau) {
         return new JComponent() {

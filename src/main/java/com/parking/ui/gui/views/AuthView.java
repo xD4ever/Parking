@@ -21,15 +21,16 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
     private final JPanel droite = new JPanel(new GridBagLayout());
     private final JLabel titrePhoto = new JLabel();
     private final JLabel textePhoto = new JLabel();
+    private final Ligne haut = new Ligne(14);
 
     public AuthView(Consumer<Screen> navigate) {
         this.navigate = navigate;
         setLayout(new GridLayout(1, 2));
 
-        // ----- Partie gauche : photo, logo et accroche -----
-        JComponent logo = GareoMainFrame.logo(Color.WHITE, () -> navigate.accept(Screen.HOME));
-        logo.setBorder(new EmptyBorder(36, 45, 0, 0));
-        photo.add(logo, BorderLayout.NORTH);
+        // ----- Partie gauche : photo, (bouton retour), logo et accroche -----
+        haut.setBorder(new EmptyBorder(36, 45, 0, 0));
+        setRetour(null);
+        photo.add(haut, BorderLayout.NORTH);
         titrePhoto.setFont(UITheme.titre(54, false));
         titrePhoto.setForeground(Color.WHITE);
         textePhoto.setFont(UITheme.texte(17, false));
@@ -46,6 +47,17 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         droite.setBackground(UITheme.FOND);
         add(droite);
         afficherConnexion();
+    }
+
+    /** Place le bouton retour (fourni par la fenêtre) avant le logo ; null = pas de bouton. */
+    public void setRetour(JComponent bouton) {
+        haut.removeAll();
+        if (bouton != null) {
+            haut.ajouter(bouton);
+        }
+        haut.ajouter(GareoMainFrame.logo(Color.WHITE, () -> navigate.accept(Screen.HOME)));
+        haut.revalidate();
+        haut.repaint();
     }
 
     @Override

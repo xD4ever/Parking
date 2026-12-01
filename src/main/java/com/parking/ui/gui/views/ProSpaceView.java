@@ -116,9 +116,9 @@ public class ProSpaceView extends JPanel {
         nombre.setHorizontalAlignment(SwingConstants.CENTER);
         nombre.setPreferredSize(new Dimension(130, 60));
         Ligne compteur = new Ligne(8);
-        compteur.ajouter(boutonRond(false, () -> changerPlaces(-10)));
+        compteur.ajouter(UITheme.boutonRond(false, () -> changerPlaces(-10)));
         compteur.ajouter(nombre);
-        compteur.ajouter(boutonRond(true, () -> changerPlaces(10)));
+        compteur.ajouter(UITheme.boutonRond(true, () -> changerPlaces(10)));
         p.ajouter(compteur);
         p.espace(18);
         p.ajouter(UITheme.texte("Estimation par mois", 15, false, UITheme.TEXTE_SUR_NOIR));
@@ -156,25 +156,5 @@ public class ProSpaceView extends JPanel {
         nombre.setText(String.valueOf(places));
         long euros = Math.round(places * 2.5 * 0.55 * 60);
         estimation.setText(String.format(java.util.Locale.FRANCE, "%,d €", euros).replace(' ', ' ').replace(' ', ' '));
-    }
-
-    private static JComponent boutonRond(boolean plus, Runnable action) {
-        JButton b = new JButton(plus ? Icones.plus(20, UITheme.NOIR) : Icones.moins(20, Color.WHITE)) {
-            @Override
-            protected void paintComponent(Graphics g0) {
-                Graphics2D g = UITheme.lisse(g0);
-                g.setColor(plus ? UITheme.LIME : new Color(0x2E2F2B));
-                g.fillOval(0, 0, getWidth() - 1, getHeight() - 1);
-                g.dispose();
-                super.paintComponent(g0);
-            }
-        };
-        b.setPreferredSize(new Dimension(58, 58));
-        b.setContentAreaFilled(false);
-        b.setBorderPainted(false);
-        b.setFocusPainted(false);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.addActionListener(e -> action.run());
-        return b;
     }
 }

@@ -9,18 +9,26 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * Fenêtre principale : un en-tête noir (qui change selon l'écran) et les écrans empilés (CardLayout).
+ * Fenêtre principale : un en-tête noir (qui change selon l'écran), un lien « ‹ page précédente »
+ * et les écrans empilés (CardLayout).
  */
 public class GareoMainFrame extends JFrame {
+    private static final int HISTORIQUE_MAX = 30;
+
     private final CardLayout cartes = new CardLayout();
     private final JPanel contenu = new JPanel(cartes);
     private final JPanel entete = new JPanel(new BorderLayout());
+    private final JPanel bandeauRetour = new JPanel(new BorderLayout());
     private final Map<Screen, JComponent> ecrans = new EnumMap<>(Screen.class);
-    private Screen courant = Screen.HOME;
+    /** Écrans visités, le plus récent en haut de la pile (comme le bouton « précédent » d'un navigateur). */
+    private final Deque<Screen> historique = new ArrayDeque<>();
+    private Screen courant = null;
 
     public GareoMainFrame() {
         UITheme.apply();
@@ -45,9 +53,12 @@ public class GareoMainFrame extends JFrame {
         enregistrer(Screen.FUTURE, new VisionFutureView(this::show));
 
         entete.setBackground(UITheme.NOIR);
+        JPanel centre = new JPanel(new BorderLayout());
+        centre.add(bandeauRetour, BorderLayout.NORTH);
+        centre.add(contenu, BorderLayout.CENTER);
         setLayout(new BorderLayout());
         add(entete, BorderLayout.NORTH);
-        add(contenu, BorderLayout.CENTER);
+        add(centre, BorderLayout.CENTER);
         show(Screen.HOME);
     }
 
@@ -56,17 +67,87 @@ public class GareoMainFrame extends JFrame {
         contenu.add(vue, ecran.name());
     }
 
-    /** Affiche un écran : met à jour l'en-tête puis rafraîchit l'écran s'il le demande. */
+    /**
+     * Affiche un écran et mémorise celui qu'on quitte.
+     * La page de connexion n'est pas mémorisée : après s'être connecté, « retour » ne ramène pas au formulaire.
+     */
     public void show(Screen ecran) {
+        if (courant != null && courant != ecran && courant != Screen.AUTH) {
+            historique.push(courant);
+            if (historique.size() > HISTORIQUE_MAX) {
+                historique.removeLast();
+            }
+        }
+        afficher(ecran);
+    }
+
+    /** Revient à l'écran précédent (lien « ‹ ... » en haut des pages). */
+    public void retour() {
+        if (!historique.isEmpty()) {
+            afficher(historique.pop());
+        }
+    }
+
+    /** Vide l'historique (utilisé pour les captures d'écran de contrôle). */
+    public void viderHistorique() {
+        historique.clear();
+    }
+
+    /** Met à jour l'en-tête et le lien retour, rafraîchit l'écran s'il le demande, puis l'affiche. */
+    private void afficher(Screen ecran) {
         courant = ecran;
         construireEntete(ecran);
+        construireBandeauRetour(ecran);
         JComponent vue = ecrans.get(ecran);
         if (vue instanceof Router.Rafraichissable) {
             ((Router.Rafraichissable) vue).rafraichir();
         }
+        if (vue instanceof AuthView) {
+            // la page de connexion n'a pas d'en-tête : le lien se place sur la photo, à côté du logo
+            ((AuthView) vue).setRetour(historique.isEmpty() ? null : lienRetour(Color.WHITE));
+        }
         cartes.show(contenu, ecran.name());
-        contenu.revalidate();
-        contenu.repaint();
+        getContentPane().revalidate();
+        getContentPane().repaint();
+    }
+
+    // ---------- Lien retour ----------
+
+    /** « ‹ Nom de la page précédente » */
+    private JComponent lienRetour(Color couleur) {
+        Bouton b = new Bouton(historique.peek().titre, Bouton.Style.TEXTE)
+                .icone(Icones.chevronGauche(15, couleur)).marges(6, 0).taille(15.5f);
+        b.setForeground(couleur);
+        ((Icones.Icone) b.getIcon()).couleur(couleur); // flèche de la même couleur que le texte
+        b.setToolTipText("Revenir à la page précédente");
+        b.action(this::retour);
+        return b;
+    }
+
+    /** Fine bande en haut de l'écran, de la couleur du haut de la page, avec le lien retour. */
+    private void construireBandeauRetour(Screen ecran) {
+        bandeauRetour.removeAll();
+        boolean afficher = !historique.isEmpty() && ecran != Screen.AUTH;
+        if (afficher) {
+            Color fond;
+            switch (ecran) {
+                case SEARCH:
+                    fond = UITheme.BLANC;  // la barre des critères est blanche
+                    break;
+                case HOME:
+                case PRO:
+                case EVENTS:
+                case FUTURE:
+                    fond = UITheme.NOIR;   // bandeau photo ou page sombre
+                    break;
+                default:
+                    fond = UITheme.FOND;
+            }
+            Ligne l = new Ligne(0);
+            l.ajouter(lienRetour(fond.equals(UITheme.NOIR) ? new Color(0xDADAD5) : UITheme.TEXTE));
+            bandeauRetour.add(new Page.Bande(l, fond, 8, 0), BorderLayout.CENTER);
+        }
+        bandeauRetour.setVisible(afficher);
     }
 
     public Screen ecranCourant() {
