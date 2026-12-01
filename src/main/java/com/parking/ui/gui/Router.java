@@ -32,6 +32,11 @@ public final class Router {
             this.titre = titre;
         }
 
+        /** Écrans réservés aux utilisateurs connectés : un invité voit à la place une invitation à se connecter. */
+        public boolean compteRequis() {
+            return this == PROFILE || this == RESERVATIONS || this == LIVE || this == LOUEUR || this == ADMIN;
+        }
+
         /** Écrans à fond noir. */
         public boolean estSombre() {
             return this == EVENTS || this == FUTURE;

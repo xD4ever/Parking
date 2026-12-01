@@ -28,7 +28,7 @@ public class OnboardingView extends JPanel {
     private static final double[] TARIFS = {1.50, 1.80, 2.50};
 
     private final Consumer<Screen> navigate;
-    private final Champ.Texte destination = Champ.texte("Gare de Valenciennes", UITheme.CHAMP);
+    private final Champ.Texte destination = Champ.texte("Ex : Gare de Valenciennes", UITheme.CHAMP);
     private final Champ.Texte date = Champ.texte("jj/mm/aaaa", UITheme.CHAMP);
     private final Champ.Texte heure = Champ.texte("hh:mm", UITheme.CHAMP);
     private final JComboBox<String> duree = Champ.liste(UITheme.CHAMP, "1 h", "2 h", "3 h", "4 h", "6 h", "8 h", "12 h", "24 h");
@@ -87,9 +87,10 @@ public class OnboardingView extends JPanel {
         contenu.espace(34);
         contenu.ajouterCentre(new IndicationDefilement(() -> defilerVers(sectionScene)));
 
-        VideoFond video = new VideoFond("video/parking.mp4", "as-designed/home-hero.jpg");
-        video.add(new Page.Bande(contenu, null, 64, 26), BorderLayout.CENTER);
-        return video;
+        // fond animé : photos HD qui avancent lentement et se fondent, avec des traînées de lumière néon
+        FondAnime fond = new FondAnime("as-designed/pro-hero.jpg", "photos/garage-empty-teal.jpg", "photos/garage-cars.jpg");
+        fond.add(new Page.Bande(contenu, null, 64, 26), BorderLayout.CENTER);
+        return fond;
     }
 
     private JComponent formulaire() {
@@ -97,7 +98,6 @@ public class OnboardingView extends JPanel {
         date.icone(Icones.calendrier(18, UITheme.TEXTE));
         heure.setText("14:00");
         heure.icone(Icones.horloge(18, UITheme.TEXTE));
-        destination.gras();
         duree.setSelectedIndex(2);
         type.setSelectedIndex(1);
 

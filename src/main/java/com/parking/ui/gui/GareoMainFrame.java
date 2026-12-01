@@ -29,6 +29,9 @@ public class GareoMainFrame extends JFrame {
     /** Écrans visités, le plus récent en haut de la pile (comme le bouton « précédent » d'un navigateur). */
     private final Deque<Screen> historique = new ArrayDeque<>();
     private Screen courant = null;
+    /** Page affichée à un invité sur un écran réservé aux utilisateurs connectés. */
+    private static final String CARTE_INVITE = "INVITE";
+    private final InviteView invite = new InviteView(this::show);
 
     public GareoMainFrame() {
         UITheme.apply();
@@ -51,6 +54,7 @@ public class GareoMainFrame extends JFrame {
         enregistrer(Screen.EVENTS, new EvenementView(this::show));
         enregistrer(Screen.ADMIN, new AdminView(this::show));
         enregistrer(Screen.FUTURE, new VisionFutureView(this::show));
+        contenu.add(invite, CARTE_INVITE);
 
         entete.setBackground(UITheme.NOIR);
         JPanel centre = new JPanel(new BorderLayout());
@@ -98,6 +102,14 @@ public class GareoMainFrame extends JFrame {
         courant = ecran;
         construireEntete(ecran);
         construireBandeauRetour(ecran);
+        if (ecran.compteRequis() && GareoContext.getInstance().estInvite()) {
+            // invité : pas de fausses données, une invitation à se connecter (retour ici ensuite)
+            invite.configurer(ecran);
+            cartes.show(contenu, CARTE_INVITE);
+            getContentPane().revalidate();
+            getContentPane().repaint();
+            return;
+        }
         JComponent vue = ecrans.get(ecran);
         if (vue instanceof Router.Rafraichissable) {
             ((Router.Rafraichissable) vue).rafraichir();

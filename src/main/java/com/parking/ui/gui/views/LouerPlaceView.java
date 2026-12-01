@@ -351,6 +351,15 @@ public class LouerPlaceView extends JPanel {
         p.ajouter(barre);
         p.espace(18);
         p.ajouter(boutons("Précédent", () -> allerEtape(2), "Envoyer pour vérification", () -> {
+            if (GareoContext.getInstance().estInvite()) {
+                // invité : on lui demande de se connecter ; ses saisies restent, il revient sur cette étape
+                JOptionPane.showMessageDialog(this, "Connecte-toi ou crée ton compte pour envoyer ta place.\n"
+                        + "Tes informations sont gardées : tu reviendras directement ici.", "Louer ma place", JOptionPane.INFORMATION_MESSAGE);
+                GareoContext.getInstance().setEcranApresConnexion(Screen.ADD_PLACE);
+                GareoContext.getInstance().setInscriptionDemandee(false);
+                navigate.accept(Screen.AUTH);
+                return;
+            }
             JOptionPane.showMessageDialog(this, "Ta place est envoyée pour vérification. Réponse sous 24 h.",
                     "Louer ma place", JOptionPane.INFORMATION_MESSAGE);
             allerEtape(0);

@@ -31,6 +31,15 @@ public final class GareoContext {
     public Utilisateur getUtilisateur() { return utilisateur; }
     public void setUtilisateur(Utilisateur utilisateur) { this.utilisateur = utilisateur; }
 
+    /** Écran à afficher juste après la connexion (là où l'invité voulait aller), ou null. */
+    private Router.Screen ecranApresConnexion;
+
+    public Router.Screen getEcranApresConnexion() { return ecranApresConnexion; }
+    public void setEcranApresConnexion(Router.Screen ecran) { this.ecranApresConnexion = ecran; }
+
+    /** Vrai si personne n'est connecté (visiteur sans compte). */
+    public boolean estInvite() { return utilisateur == null; }
+
     /** Onglet à ouvrir sur l'écran de connexion : true = « Créer un compte ». */
     public boolean isInscriptionDemandee() { return inscriptionDemandee; }
     public void setInscriptionDemandee(boolean inscription) { this.inscriptionDemandee = inscription; }

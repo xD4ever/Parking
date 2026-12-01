@@ -100,7 +100,7 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         motDePasse.addActionListener(e -> connecter.doClick());
         f.ajouter(connecter);
         f.espace(18);
-        f.ajouterCentre(UITheme.lien("Continuer sans compte", 15, UITheme.TEXTE, () -> navigate.accept(Screen.HOME)));
+        f.ajouterCentre(UITheme.lien("Continuer sans compte", 15, UITheme.TEXTE, this::continuerSansCompte));
         afficherFormulaire(f, 490);
     }
 
@@ -108,10 +108,28 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         try {
             Utilisateur u = GareoContext.getInstance().getApi().connexion(email, motDePasse);
             GareoContext.getInstance().setUtilisateur(u);
-            navigate.accept("ADMIN".equals(u.getRole()) ? Screen.ADMIN : Screen.HOME);
+            allerApresConnexion(u);
         } catch (ApiClient.ErreurApi ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Connexion impossible", JOptionPane.WARNING_MESSAGE);
         }
+    }
+
+    /** Après connexion : retour sur l'écran que l'invité voulait ouvrir (sinon l'accueil, ou l'admin). */
+    private void allerApresConnexion(Utilisateur u) {
+        Screen cible = GareoContext.getInstance().getEcranApresConnexion();
+        GareoContext.getInstance().setEcranApresConnexion(null);
+        if (cible == null) {
+            cible = "ADMIN".equals(u.getRole()) ? Screen.ADMIN : Screen.HOME;
+        }
+        navigate.accept(cible);
+    }
+
+    /** L'invité renonce : il retourne sur la page de la place s'il venait de là, sinon à l'accueil. */
+    private void continuerSansCompte() {
+        Screen cible = GareoContext.getInstance().getEcranApresConnexion();
+        GareoContext.getInstance().setEcranApresConnexion(null);
+        boolean accessibleSansCompte = cible != null && !cible.compteRequis();
+        navigate.accept(accessibleSansCompte ? cible : Screen.HOME);
     }
 
     // ---------- Inscription ----------
@@ -181,7 +199,7 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
                 Utilisateur u = GareoContext.getInstance().getApi().inscription(prenom.getText().trim(), nom.getText().trim(),
                         email.getText().trim(), telephone.getText().trim(), motDePasse.valeur());
                 GareoContext.getInstance().setUtilisateur(u);
-                navigate.accept(Screen.HOME);
+                allerApresConnexion(u);
             } catch (ApiClient.ErreurApi ex) {
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Inscription impossible", JOptionPane.WARNING_MESSAGE);
             }
