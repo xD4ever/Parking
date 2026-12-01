@@ -1,5 +1,6 @@
 package com.parking.ui.gui.views;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.parking.ui.gui.*;
 import com.parking.ui.gui.Router.Screen;
 
@@ -9,27 +10,33 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
+import java.awt.geom.Point2D;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Résultats de recherche (maquette p.5) : critères en haut, liste des places à gauche, carte à droite. */
+/**
+ * Résultats de recherche (maquette p.5) : critères en haut, liste des places à gauche, carte à droite.
+ * Les places viennent de l'API : GET /places/recherche (libres, validées et compatibles avec le véhicule).
+ */
 public class RecherchePlacesView extends JPanel implements Router.Rafraichissable {
 
-    /** Place affichée : position sur la carte en fraction de la largeur/hauteur (x, y). */
-    record Resultat(String nom, String details, boolean electrique, long tarifCentimes, double x, double y) {
+    /** Une place libre renvoyée par l'API. */
+    record Resultat(int id, String nom, String details, boolean electrique, long tarifCentimes, long prixTotalCentimes,
+                    double latitude, double longitude) {
     }
 
-    /** Données de démonstration (les mêmes que la maquette). */
-    static final List<Resultat> PLACES = List.of(
-            new Resultat("Parking Gare · B14", "Électrique · recharge dispo · 350 m", true, 250, 0.62, 0.38),
-            new Resultat("Garage rue Lomprez · Place 3", "Standard · particulier · 500 m", false, 180, 0.22, 0.28),
-            new Resultat("Parking Centre · C02", "Standard · public · 700 m", false, 200, 0.80, 0.60),
-            new Resultat("Hôtel de ville · niveau -1", "Électrique · public · 900 m", true, 240, 0.34, 0.78));
+    /** Positions de repli sur la carte quand les parkings n'ont pas de coordonnées distinctes. */
+    private static final double[][] POSITIONS_REPLI = {
+            {0.62, 0.38}, {0.22, 0.28}, {0.80, 0.60}, {0.34, 0.78}, {0.50, 0.18}, {0.86, 0.26}, {0.16, 0.55}, {0.66, 0.84}};
 
     private final Consumer<Screen> navigate;
     private final Ligne criteres = new Ligne(10);
     private final Pile liste = new Pile();
-    private final Carte carte = new CartePlan();
+    private final CartePlan carte = new CartePlan();
+    private List<Resultat> resultats = List.of();
+    private String remarque;
+    private String erreur;
     private int selection = 0;
 
     public RecherchePlacesView(Consumer<Screen> navigate) {
@@ -53,7 +60,6 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         corps.add(defile, BorderLayout.WEST);
         corps.add(carte, BorderLayout.CENTER);
         add(new Page.Bande(corps, UITheme.FOND, 22, 24), BorderLayout.CENTER);
-        rafraichir();
     }
 
     @Override
@@ -65,6 +71,9 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         criteres.ajouter(critere(VehiculesView.libelleType(r.typeVehicule()), Bouton.Style.LIME,
                 "ELECTRIQUE".equals(r.typeVehicule()) ? Icones.eclair(16, UITheme.NOIR) : Icones.voiture(16, UITheme.NOIR)));
         criteres.ajouter(critere("Type : compatibles", Bouton.Style.CONTOUR_CLAIR, null));
+        criteres.revalidate();
+        charger(r);
+        selection = 0;
         construireListe();
     }
 
@@ -76,17 +85,80 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         return b;
     }
 
+    // ---------- Données ----------
+
+    /** Cherche d'abord autour de la destination ; si rien n'y est libre, propose les autres places. */
+    private void charger(GareoContext.Recherche r) {
+        erreur = null;
+        remarque = null;
+        String destination = r.destination() == null ? "" : r.destination().trim();
+        boolean partout = destination.isEmpty() || destination.equalsIgnoreCase("Autour de moi");
+        try {
+            resultats = chercher(r, partout ? null : destination);
+            if (resultats.isEmpty() && !partout) {
+                resultats = chercher(r, null);
+                if (!resultats.isEmpty()) {
+                    remarque = "Rien de libre à « " + destination + " » sur ce créneau : voici les autres places compatibles.";
+                }
+            }
+        } catch (ApiClient.ErreurApi e) {
+            resultats = List.of();
+            erreur = e.getMessage();
+        }
+    }
+
+    private List<Resultat> chercher(GareoContext.Recherche r, String zone) {
+        StringBuilder url = new StringBuilder("/places/recherche?taille=100")
+                .append("&debut=").append(ApiClient.enc(ApiClient.iso(r.debut())))
+                .append("&dureeHeures=").append(r.heures())
+                .append("&typeVehicule=").append(r.typeVehicule());
+        if (zone != null) {
+            url.append("&zone=").append(ApiClient.enc(zone));
+        }
+        List<Resultat> res = new ArrayList<>();
+        for (JsonNode e : GareoContext.getInstance().getApi().get(url.toString()).path("elements")) {
+            JsonNode place = e.path("place");
+            JsonNode parking = place.path("parking");
+            String type = place.path("typePlace").asText();
+            String details = Formats.typePlace(type)
+                    + (e.path("rechargeDisponible").asBoolean() ? " · recharge dispo" : "")
+                    + " · " + parking.path("adresse").asText();
+            res.add(new Resultat(place.path("id").asInt(),
+                    parking.path("nom").asText() + " · " + place.path("numero").asText(), details,
+                    "ELECTRIQUE".equals(type), place.path("tarifHoraireCentimes").asLong(), e.path("prixTotalCentimes").asLong(),
+                    parking.path("latitude").asDouble(), parking.path("longitude").asDouble()));
+        }
+        return res;
+    }
+
+    // ---------- Liste ----------
+
     private void construireListe() {
-        GareoContext.Recherche r = GareoContext.getInstance().getRecherche();
         liste.removeAll();
         Ligne entete = new Ligne(10);
-        entete.ajouter(UITheme.titreSection(PLACES.size() + " places libres", 29));
+        int n = resultats.size();
+        entete.ajouter(UITheme.titreSection(n + (n > 1 ? " places libres" : " place libre"), 29));
         entete.pousser();
-        entete.ajouter(UITheme.texte("Triées par distance", 14.5f, false, UITheme.TEXTE_DOUX));
+        if (n > 1) {
+            entete.ajouter(UITheme.texte("Triées par prix", 14.5f, false, UITheme.TEXTE_DOUX));
+        }
         liste.ajouter(entete);
         liste.espace(14);
-        for (int i = 0; i < PLACES.size(); i++) {
-            liste.ajouter(carteResultat(PLACES.get(i), i, r.heures()));
+        if (erreur != null) {
+            liste.ajouter(EtatVide.erreur("Recherche impossible", erreur,
+                    new Bouton("Réessayer", Bouton.Style.NOIR).marges(11, 20).action(this::rafraichir)));
+        } else if (n == 0) {
+            liste.ajouter(EtatVide.carte("Aucune place libre",
+                    "Aucune place compatible avec ton véhicule n'est libre sur ce créneau. Essaie un autre horaire ou une durée plus courte.",
+                    new Bouton("Modifier la recherche", Bouton.Style.NOIR).marges(11, 20).action(() -> navigate.accept(Screen.HOME))));
+        }
+        if (remarque != null) {
+            liste.ajouter(UITheme.paragraphe(remarque, 14.5f, UITheme.TEXTE_DOUX, 400));
+            liste.espace(12);
+        }
+        int heures = GareoContext.getInstance().getRecherche().heures();
+        for (int i = 0; i < n; i++) {
+            liste.ajouter(carteResultat(resultats.get(i), i, heures));
             liste.espace(12);
         }
         liste.revalidate();
@@ -108,18 +180,25 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         noms.ajouter(UITheme.paragraphe(p.details(), 14, choisie ? UITheme.TEXTE_SUR_NOIR : UITheme.TEXTE_DOUX, 190));
         l.ajouterEtire(noms);
         Pile prix = new Pile();
-        JLabel total = UITheme.texte(Formats.euros(p.tarifCentimes() * heures), 20, true, texte);
+        JLabel total = UITheme.texte(Formats.euros(p.prixTotalCentimes()), 20, true, texte);
         total.setFont(UITheme.titre(20, true));
         prix.ajouterDroite(total);
-        prix.ajouterDroite(UITheme.texte(Formats.euros(p.tarifCentimes()) + "/h", 13.5f, false,
+        prix.ajouterDroite(UITheme.texte(Formats.tarif(p.tarifCentimes()) + " · " + heures + " h", 13.5f, false,
                 choisie ? UITheme.TEXTE_SUR_NOIR : UITheme.TEXTE_DOUX));
         l.ajouter(prix);
 
+        Pile contenu = new Pile();
+        contenu.ajouter(l);
+        if (choisie) {
+            contenu.espace(14);
+            contenu.ajouterDroite(new Bouton("Voir et réserver", Bouton.Style.LIME).marges(10, 18).taille(15)
+                    .action(() -> ouvrir(index)));
+        }
         Carte c = new Carte(choisie ? UITheme.NOIR : UITheme.BLANC).rayon(24).marge(18, 18);
         if (choisie) {
             c.bord(UITheme.LIME, 2f);
         }
-        c.add(l);
+        c.add(contenu);
         c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         c.addMouseListener(new MouseAdapter() {
             @Override
@@ -133,11 +212,16 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
     /** Premier clic : sélectionne la place ; second clic : ouvre son détail. */
     private void choisir(int index) {
         if (index == selection) {
-            navigate.accept(Screen.DETAIL);
+            ouvrir(index);
             return;
         }
         selection = index;
         construireListe();
+    }
+
+    private void ouvrir(int index) {
+        GareoContext.getInstance().setPlaceChoisie(resultats.get(index).id());
+        navigate.accept(Screen.DETAIL);
     }
 
     // ---------- Carte (plan stylisé) ----------
@@ -150,8 +234,9 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
-                    for (int i = 0; i < PLACES.size(); i++) {
-                        Point p = position(PLACES.get(i));
+                    Point2D.Double[] positions = positions();
+                    for (int i = 0; i < positions.length; i++) {
+                        Point p = pixel(positions[i]);
                         if (Math.abs(e.getX() - p.x) < 45 && Math.abs(e.getY() - p.y) < 22) {
                             choisir(i);
                             return;
@@ -161,8 +246,43 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
             });
         }
 
-        private Point position(Resultat r) {
-            return new Point((int) (r.x() * getWidth()), (int) (r.y() * getHeight()));
+        /**
+         * Position de chaque place en fraction de la carte (x, y), d'après la latitude et la longitude du parking.
+         * Les étiquettes qui se chevauchent sont légèrement décalées.
+         */
+        private Point2D.Double[] positions() {
+            int n = resultats.size();
+            Point2D.Double[] pos = new Point2D.Double[n];
+            double minLat = Double.MAX_VALUE, maxLat = -Double.MAX_VALUE, minLng = Double.MAX_VALUE, maxLng = -Double.MAX_VALUE;
+            for (Resultat r : resultats) {
+                minLat = Math.min(minLat, r.latitude());
+                maxLat = Math.max(maxLat, r.latitude());
+                minLng = Math.min(minLng, r.longitude());
+                maxLng = Math.max(maxLng, r.longitude());
+            }
+            boolean etalee = n > 1 && (maxLat - minLat > 1e-4 || maxLng - minLng > 1e-4);
+            for (int i = 0; i < n; i++) {
+                Resultat r = resultats.get(i);
+                if (etalee) {
+                    double x = maxLng - minLng < 1e-9 ? 0.5 : (r.longitude() - minLng) / (maxLng - minLng);
+                    double y = maxLat - minLat < 1e-9 ? 0.5 : (maxLat - r.latitude()) / (maxLat - minLat);
+                    pos[i] = new Point2D.Double(0.14 + 0.66 * x, 0.14 + 0.62 * y);
+                } else {
+                    double[] p = POSITIONS_REPLI[i % POSITIONS_REPLI.length];
+                    pos[i] = new Point2D.Double(p[0], p[1]);
+                }
+                for (int j = 0; j < i; j++) {
+                    if (Math.abs(pos[i].x - pos[j].x) < 0.12 && Math.abs(pos[i].y - pos[j].y) < 0.07) {
+                        pos[i].y = pos[j].y + 0.09;
+                        j = -1; // revérifie avec toutes les étiquettes déjà placées
+                    }
+                }
+            }
+            return pos;
+        }
+
+        private Point pixel(Point2D.Double fraction) {
+            return new Point((int) (fraction.x * getWidth()), (int) (fraction.y * getHeight()));
         }
 
         @Override
@@ -188,11 +308,14 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
             g.draw(new Line2D.Double(w * 0.88, h * 0.08, w, h * 0.16));
 
             // position du conducteur et trajet vers la place choisie
+            Point2D.Double[] positions = positions();
             Point moi = new Point((int) (w * 0.47), (int) (h * 0.67));
-            Point cible = position(PLACES.get(selection));
-            g.setColor(UITheme.LIME);
-            g.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1, new float[]{7, 9}, 0));
-            g.draw(new Line2D.Double(moi.x, moi.y, cible.x, cible.y + 24));
+            if (positions.length > 0) {
+                Point cible = pixel(positions[Math.min(selection, positions.length - 1)]);
+                g.setColor(UITheme.LIME);
+                g.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1, new float[]{7, 9}, 0));
+                g.draw(new Line2D.Double(moi.x, moi.y, cible.x, cible.y + 24));
+            }
             g.setColor(new Color(220, 242, 71, 45));
             g.fill(new Ellipse2D.Double(moi.x - 40, moi.y - 40, 80, 80));
             g.setColor(UITheme.LIME);
@@ -201,12 +324,15 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
             g.setStroke(new BasicStroke(2));
             g.draw(new Ellipse2D.Double(moi.x - 12, moi.y - 12, 24, 24));
 
-            // étiquettes de prix
-            for (int i = 0; i < PLACES.size(); i++) {
-                Point p = position(PLACES.get(i));
-                etiquette(g, p, Formats.euros(PLACES.get(i).tarifCentimes()), i == selection ? UITheme.LIME : Color.WHITE, UITheme.NOIR);
+            // étiquettes de prix (la place choisie est dessinée en dernier, au-dessus des autres)
+            for (int i = 0; i < positions.length; i++) {
+                if (i != selection) {
+                    etiquette(g, pixel(positions[i]), Formats.euros(resultats.get(i).tarifCentimes()), Color.WHITE, UITheme.NOIR);
+                }
             }
-            etiquette(g, new Point((int) (w * 0.14), (int) (h * 0.58)), "Complet", new Color(0x2E2F2B), new Color(0xB9BAB4));
+            if (selection < positions.length) {
+                etiquette(g, pixel(positions[selection]), Formats.euros(resultats.get(selection).tarifCentimes()), UITheme.LIME, UITheme.NOIR);
+            }
 
             // zoom + / −
             bouton(g, w - 42, 42, true);
@@ -215,15 +341,14 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
             // légende
             int ly = h - 54;
             g.setColor(new Color(0x1A1A19));
-            g.fillRoundRect(18, ly, 296, 38, 16, 16);
+            g.fillRoundRect(18, ly, 206, 38, 16, 16);
             g.setColor(UITheme.SOMBRE_BORD);
             g.setStroke(new BasicStroke(1));
-            g.drawRoundRect(18, ly, 296, 38, 16, 16);
+            g.drawRoundRect(18, ly, 206, 38, 16, 16);
             g.setFont(UITheme.texte(13.5f, false));
             int x = 34;
             x = legende(g, x, ly + 19, UITheme.LIME, "Sélectionnée");
-            x = legende(g, x, ly + 19, Color.WHITE, "Libre");
-            legende(g, x, ly + 19, new Color(0x6B6C67), "Complet");
+            legende(g, x, ly + 19, Color.WHITE, "Libre");
             g.dispose();
         }
 

@@ -11,6 +11,8 @@ import java.util.Properties;
 /**
  * Configuration de l'application.
  * Ordre de priorité : variable d'environnement (DB_URL) > propriété système (-Ddb.url) > config.properties.
+ * Nom de la variable : points -> « _ », majuscules, et « _ » entre les mots d'une clé en camelCase
+ * (admin.motDePasse -> ADMIN_MOT_DE_PASSE).
  */
 public class Configuration {
     private final Properties proprietes;
@@ -40,12 +42,18 @@ public class Configuration {
         p.putAll(proprietes);
         p.putAll(surcharges);
         Map<String, String> env = new java.util.HashMap<>(environnement);
-        surcharges.keySet().forEach(k -> env.remove(nomVariable(k)));
+        surcharges.keySet().forEach(k -> {
+            env.remove(nomVariable(k));
+            env.remove(ancienNomVariable(k));
+        });
         return new Configuration(p, env);
     }
 
     public String get(String cle, String defaut) {
         String env = environnement.get(nomVariable(cle));
+        if (env == null || env.isBlank()) {
+            env = environnement.get(ancienNomVariable(cle));
+        }
         if (env != null && !env.isBlank()) {
             return env.trim();
         }
@@ -88,7 +96,13 @@ public class Configuration {
         return ZoneId.of(get("app.fuseau", "Europe/Paris"));
     }
 
+    /** Nom de la variable d'environnement d'une clé : admin.motDePasse -> ADMIN_MOT_DE_PASSE, db.url -> DB_URL. */
     static String nomVariable(String cle) {
+        return cle.replaceAll("([a-z0-9])([A-Z])", "$1_$2").replace('.', '_').toUpperCase();
+    }
+
+    /** Ancienne forme, encore acceptée : admin.motDePasse -> ADMIN_MOTDEPASSE. */
+    static String ancienNomVariable(String cle) {
         return cle.replace('.', '_').toUpperCase();
     }
 }

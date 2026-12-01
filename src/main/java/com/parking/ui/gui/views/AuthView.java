@@ -88,7 +88,8 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         motDePasse.addActionListener(e -> connecter.doClick());
         f.ajouter(connecter);
         f.espace(18);
-        f.ajouterCentre(UITheme.lien("Continuer sans compte", 15, UITheme.TEXTE, () -> navigate.accept(Screen.HOME)));
+        f.ajouterCentre(UITheme.lien("Continuer sans compte", 15, UITheme.TEXTE,
+                () -> navigate.accept(GareoContext.getInstance().consommerApresConnexion(Screen.HOME))));
         afficherFormulaire(f, 490);
     }
 
@@ -96,7 +97,7 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         try {
             Utilisateur u = GareoContext.getInstance().getApi().connexion(email, motDePasse);
             GareoContext.getInstance().setUtilisateur(u);
-            navigate.accept("ADMIN".equals(u.getRole()) ? Screen.ADMIN : Screen.HOME);
+            navigate.accept(GareoContext.getInstance().consommerApresConnexion("ADMIN".equals(u.getRole()) ? Screen.ADMIN : Screen.HOME));
         } catch (ApiClient.ErreurApi ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Connexion impossible", JOptionPane.WARNING_MESSAGE);
         }
@@ -169,7 +170,8 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
                 Utilisateur u = GareoContext.getInstance().getApi().inscription(prenom.getText().trim(), nom.getText().trim(),
                         email.getText().trim(), telephone.getText().trim(), motDePasse.valeur());
                 GareoContext.getInstance().setUtilisateur(u);
-                navigate.accept(Screen.HOME);
+                // nouveau compte : il faut un véhicule pour réserver, sauf si l'on venait publier une place
+                navigate.accept(GareoContext.getInstance().consommerApresConnexion(Screen.PROFILE));
             } catch (ApiClient.ErreurApi ex) {
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Inscription impossible", JOptionPane.WARNING_MESSAGE);
             }

@@ -50,6 +50,14 @@ public class ParkingDAO {
         }
     }
 
+    public int compter(Connection conn) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM PARKING");
+             ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
     private Parking mapper(ResultSet rs) throws SQLException {
         return new Parking(
                 rs.getInt("id_parking"),

@@ -10,10 +10,12 @@ import com.parking.modele.utilisateur.TypeVehicule;
 import com.parking.modele.utilisateur.Vehicule;
 import com.parking.util.Conversion;
 
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Recherche de places libres et compatibles (cahier des charges 2.3.3, séquence 3).
@@ -122,12 +124,27 @@ public class RechercheService {
         });
     }
 
-    private static boolean correspondZone(Parking parking, String zone) {
+    /**
+     * Filtre texte : chaque mot de la zone (3 lettres ou plus, sans les accents ni la casse) doit apparaître
+     * dans le nom ou l'adresse du parking. « Gare de Valenciennes » trouve « Parking Gare, Place de la Gare, Valenciennes ».
+     */
+    static boolean correspondZone(Parking parking, String zone) {
         if (zone == null || zone.isBlank()) {
             return true;
         }
-        String z = zone.trim().toLowerCase();
-        return parking.getNom().toLowerCase().contains(z) || parking.getAdresse().toLowerCase().contains(z);
+        String cible = sansAccents(parking.getNom() + " " + parking.getAdresse());
+        for (String mot : sansAccents(zone).split("[^a-z0-9]+")) {
+            if (mot.length() >= 3 && !MOTS_IGNORES.contains(mot) && !cible.contains(mot)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static final Set<String> MOTS_IGNORES = Set.of("les", "des", "aux", "sur", "pres");
+
+    private static String sansAccents(String texte) {
+        return Normalizer.normalize(texte, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase();
     }
 
     /** Distance à vol d'oiseau entre deux points GPS (formule de haversine). */

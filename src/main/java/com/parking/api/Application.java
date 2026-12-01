@@ -42,6 +42,9 @@ public class Application {
         if (config.getBoolean("db.initialiser", true)) {
             ConnexionBD.executerScript("schema.sql");
         }
+        if (config.getBoolean("demo.donnees", false) && DonneesDemo.creerSiVide()) {
+            LOG.info("Base vide : places de démonstration créées (désactivable avec DEMO_DONNEES=false)");
+        }
 
         // 2. Sécurité
         String secret = config.get("jwt.secret");
@@ -92,8 +95,14 @@ public class Application {
                 erreur(ctx, 500, "ERREUR_INTERNE", "Erreur interne du serveur", null);
             }
         });
-        app.exception(HttpResponseException.class, (e, ctx) ->
-                erreur(ctx, e.getStatus(), "ERREUR_HTTP", e.getMessage(), null));
+        app.exception(HttpResponseException.class, (e, ctx) -> {
+            // Javalin signale une route inconnue par une NotFoundResponse (avant le gestionnaire app.error(404))
+            if (e.getStatus() == 404) {
+                erreur(ctx, 404, "ROUTE_INTROUVABLE", "Route inconnue : " + ctx.method() + " " + ctx.path(), null);
+            } else {
+                erreur(ctx, e.getStatus(), "ERREUR_HTTP", e.getMessage(), null);
+            }
+        });
         app.exception(Exception.class, (e, ctx) -> {
             LOG.error("Erreur inattendue", e);
             erreur(ctx, 500, "ERREUR_INTERNE", "Erreur interne du serveur", null);

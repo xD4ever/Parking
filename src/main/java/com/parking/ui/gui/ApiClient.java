@@ -3,14 +3,20 @@ package com.parking.ui.gui;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parking.modele.utilisateur.Utilisateur;
+import com.parking.util.Conversion;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -45,9 +51,19 @@ public class ApiClient {
     private final String urlBase;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private String jeton;
+    private Runnable surSessionExpiree = () -> { };
 
     public ApiClient(String urlBase) {
         this.urlBase = urlBase;
+    }
+
+    public String getUrlBase() {
+        return urlBase;
+    }
+
+    /** Action lancée quand l'API refuse le jeton (expiré, ou API redémarrée avec un autre secret). */
+    public void surSessionExpiree(Runnable action) {
+        this.surSessionExpiree = action;
     }
 
     // ---------- Authentification ----------
@@ -69,6 +85,11 @@ public class ApiClient {
         return memoriserSession(post("/auth/inscription", corps));
     }
 
+    /** GET /moi : relit le compte (le rôle change quand un conducteur publie sa première place). */
+    public Utilisateur moi() {
+        return versUtilisateur(get("/moi"));
+    }
+
     public void deconnexion() {
         jeton = null;
     }
@@ -77,7 +98,7 @@ public class ApiClient {
         return jeton != null;
     }
 
-    // ---------- Appels génériques (pour les autres écrans) ----------
+    // ---------- Appels génériques ----------
 
     public JsonNode get(String chemin) {
         return envoyer("GET", chemin, null);
@@ -85,6 +106,10 @@ public class ApiClient {
 
     public JsonNode post(String chemin, Object corps) {
         return envoyer("POST", chemin, corps);
+    }
+
+    public JsonNode put(String chemin, Object corps) {
+        return envoyer("PUT", chemin, corps);
     }
 
     public JsonNode delete(String chemin) {
@@ -108,6 +133,10 @@ public class ApiClient {
             if (reponse.statusCode() >= 400) {
                 String code = json != null && json.has("code") ? json.get("code").asText() : "ERREUR";
                 String message = json != null && json.has("message") ? json.get("message").asText() : "Erreur " + reponse.statusCode();
+                if (reponse.statusCode() == 401 && jeton != null && !"IDENTIFIANTS_INCORRECTS".equals(code)) {
+                    jeton = null;
+                    surSessionExpiree.run();
+                }
                 throw new ErreurApi(reponse.statusCode(), code, message);
             }
             return json;
@@ -122,16 +151,38 @@ public class ApiClient {
     /** Lit la réponse { token, utilisateur } et garde le jeton pour les appels suivants. */
     private Utilisateur memoriserSession(JsonNode r) {
         jeton = r.get("token").asText();
-        JsonNode u = r.get("utilisateur");
-        String date = u.path("dateInscription").asText(null);
+        return versUtilisateur(r.get("utilisateur"));
+    }
+
+    private static Utilisateur versUtilisateur(JsonNode u) {
         return new Utilisateur(
                 u.get("id").asInt(),
                 u.get("nom").asText(),
                 u.get("prenom").asText(),
                 u.get("email").asText(),
                 null, // le mot de passe ne quitte jamais le serveur
-                u.path("telephone").asText(null),
-                date == null ? null : OffsetDateTime.parse(date).toLocalDateTime(),
+                u.path("telephone").isNull() ? null : u.path("telephone").asText(null),
+                date(u.path("dateInscription")),
                 u.get("role").asText());
+    }
+
+    // ---------- Conversions ----------
+
+    /** Encode une valeur de paramètre d'URL (une date contient un « + »). */
+    public static String enc(String valeur) {
+        return URLEncoder.encode(valeur, StandardCharsets.UTF_8);
+    }
+
+    /** Date de l'interface (fuseau de l'application) -> ISO 8601 avec décalage, comme l'attend l'API. */
+    public static String iso(LocalDateTime date) {
+        return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Conversion.versOffset(date.truncatedTo(ChronoUnit.SECONDS)));
+    }
+
+    /** Date ISO 8601 renvoyée par l'API -> date locale (null si absente). */
+    public static LocalDateTime date(JsonNode valeur) {
+        if (valeur == null || valeur.isNull() || valeur.isMissingNode() || valeur.asText().isBlank()) {
+            return null;
+        }
+        return Conversion.versLocal(OffsetDateTime.parse(valeur.asText()));
     }
 }

@@ -2,6 +2,7 @@ package com.parking;
 
 import com.parking.api.Application;
 import com.parking.config.Configuration;
+import com.parking.ui.gui.ApiClient;
 import com.parking.ui.gui.GareoContext;
 import com.parking.ui.gui.GareoMainFrame;
 
@@ -19,11 +20,13 @@ public class Main {
         String mode = args.length > 0 ? args[0] : "";
         Configuration config = Configuration.charger();
 
+        String erreurDemarrage = null;
         if (!mode.equals("--gui")) {
             try {
                 Application.demarrer(config);
             } catch (RuntimeException e) {
-                System.err.println("Impossible de démarrer l'API (base PostgreSQL joignable ? DB_PASSWORD défini ?) : " + e.getMessage());
+                erreurDemarrage = e.getMessage();
+                System.err.println("Impossible de démarrer l'API : " + erreurDemarrage);
                 if (mode.equals("--api")) {
                     System.exit(1);
                 }
@@ -45,9 +48,28 @@ public class Main {
         } catch (Exception ignored) {
         }
 
+        String erreur = erreurDemarrage;
         SwingUtilities.invokeLater(() -> {
             GareoMainFrame app = new GareoMainFrame();
             app.setVisible(true);
+            verifierApi(app, erreur);
         });
+    }
+
+    /**
+     * Si l'API ne répond pas, explique pourquoi dès l'ouverture (sinon chaque écran afficherait « serveur injoignable »).
+     * Si l'API n'a pas pu démarrer ici mais qu'une autre instance répond déjà sur le même port, tout va bien.
+     */
+    private static void verifierApi(JFrame fenetre, String erreurDemarrage) {
+        ApiClient api = GareoContext.getInstance().getApi();
+        try {
+            api.get("/sante");
+        } catch (ApiClient.ErreurApi e) {
+            String message = "L'interface ne peut pas joindre l'API (" + api.getUrlBase() + ").\n\n"
+                    + (erreurDemarrage != null ? "Démarrage de l'API impossible :\n" + erreurDemarrage + "\n\n" : "")
+                    + "Vérifie les variables d'environnement de la configuration d'exécution (voir le README) :\n"
+                    + "DB_URL, DB_USER, DB_PASSWORD pour PostgreSQL, et JWT_SECRET (32 caractères minimum ou absent).";
+            JOptionPane.showMessageDialog(fenetre, message, "API indisponible", JOptionPane.ERROR_MESSAGE);
+        }
     }
 }

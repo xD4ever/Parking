@@ -81,7 +81,7 @@ components:
         details: { type: object, additionalProperties: true }
 
     Role: { type: string, enum: [CONDUCTEUR, LOUEUR, ADMIN] }
-    TypeVehicule: { type: string, enum: [THERMIQUE, ELECTRIQUE, CAMION] }
+    TypeVehicule: { type: string, enum: [NORMALE, THERMIQUE, ELECTRIQUE, CAMION] }
     TypePlace: { type: string, enum: [STANDARD, ELECTRIQUE, CAMION] }
     StatutReservation: { type: string, enum: [EN_ATTENTE, CONFIRMEE, ANNULEE, TERMINEE] }
     StatutValidation: { type: string, enum: [EN_VERIFICATION, VALIDEE, REFUSEE] }

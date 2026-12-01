@@ -18,7 +18,7 @@ import java.util.function.Consumer;
  * Sans compte : données de démonstration des maquettes.
  */
 public class VehiculesView extends JPanel implements Router.Rafraichissable {
-    private static final String[] TYPES = {"THERMIQUE", "ELECTRIQUE", "CAMION"};
+    private static final String[] TYPES = {"NORMALE", "THERMIQUE", "ELECTRIQUE", "CAMION"};
 
     /** Un véhicule affiché : immatriculation, marque, modèle, type. */
     private record Vehicule(String immatriculation, String marque, String modele, String type) {
@@ -26,7 +26,6 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
 
     private final Consumer<Screen> navigate;
     private final JPanel conteneur = new JPanel(new BorderLayout());
-    private int vehiculeParDefaut = 0;
     private String erreurChargement;
 
     public VehiculesView(Consumer<Screen> navigate) {
@@ -60,8 +59,13 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
         p.ajouter(identite());
         p.espace(18);
         JPanel liste = UITheme.grille(2, 14);
-        for (int i = 0; i < vehicules.size(); i++) {
-            liste.add(carteVehicule(vehicules.get(i), i));
+        // véhicule par défaut : celui choisi précédemment, sinon le premier
+        String parDefaut = GareoContext.getInstance().getVehiculeParDefaut();
+        if (vehicules.stream().noneMatch(v -> v.immatriculation().equals(parDefaut))) {
+            GareoContext.getInstance().setVehiculeParDefaut(vehicules.isEmpty() ? null : vehicules.get(0).immatriculation());
+        }
+        for (Vehicule v : vehicules) {
+            liste.add(carteVehicule(v));
         }
         if (vehicules.isEmpty()) {
             Carte vide = new Carte(UITheme.BLANC).marge(26, 24);
@@ -99,8 +103,8 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
     }
 
     /** Carte d'un véhicule : noire pour le véhicule par défaut, blanche sinon. */
-    private JComponent carteVehicule(Vehicule v, int index) {
-        boolean parDefaut = index == vehiculeParDefaut;
+    private JComponent carteVehicule(Vehicule v) {
+        boolean parDefaut = v.immatriculation().equals(GareoContext.getInstance().getVehiculeParDefaut());
         Color texte = parDefaut ? Color.WHITE : UITheme.TEXTE;
         Ligne l = new Ligne(16);
         l.ajouter(UITheme.pastille(Icones.voiture(30, parDefaut ? UITheme.NOIR : new Color(0x5E5F5A)), 64,
@@ -111,7 +115,14 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
         noms.ajouter(UITheme.texte(v.immatriculation() + (parDefaut ? " · par défaut" : ""), 14.5f, false,
                 parDefaut ? UITheme.TEXTE_SUR_NOIR : UITheme.TEXTE_DOUX));
         l.ajouterEtire(noms);
-        l.ajouter(new Etiquette(libelleType(v.type()), parDefaut ? Etiquette.Style.LIME : Etiquette.Style.GRIS));
+        Pile droite = new Pile();
+        droite.ajouterDroite(new Etiquette(libelleType(v.type()), parDefaut ? Etiquette.Style.LIME : Etiquette.Style.GRIS));
+        if (GareoContext.getInstance().estConnecte()) {
+            droite.espace(8);
+            droite.ajouterDroite(UITheme.lien("Retirer", 13.5f, parDefaut ? UITheme.TEXTE_SUR_NOIR : UITheme.TEXTE_DOUX,
+                    () -> supprimer(v)));
+        }
+        l.ajouter(droite);
         Carte c = new Carte(parDefaut ? UITheme.NOIR : UITheme.BLANC).marge(18, 20);
         c.add(l);
         c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -119,11 +130,26 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
         c.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mouseClicked(java.awt.event.MouseEvent e) {
-                vehiculeParDefaut = index;
+                GareoContext.getInstance().setVehiculeParDefaut(v.immatriculation());
                 rafraichir();
             }
         });
         return c;
+    }
+
+    /** DELETE /moi/vehicules/{immatriculation} (refusé si le véhicule a une réservation en cours ou à venir). */
+    private void supprimer(Vehicule v) {
+        int choix = JOptionPane.showConfirmDialog(this, "Retirer la " + v.marque() + " " + v.modele() + " (" + v.immatriculation() + ") ?",
+                "Retirer un véhicule", JOptionPane.YES_NO_OPTION);
+        if (choix != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            GareoContext.getInstance().getApi().delete("/moi/vehicules/" + ApiClient.enc(v.immatriculation()));
+        } catch (ApiClient.ErreurApi e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "Retirer un véhicule", JOptionPane.WARNING_MESSAGE);
+        }
+        rafraichir();
     }
 
     /** Formulaire « Ajouter un véhicule ». */
@@ -136,8 +162,8 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
         }
         Selecteur type = new Selecteur(Bouton.Style.LIME, Bouton.Style.GRIS);
         Ligne choix = new Ligne(10);
-        for (String t : new String[]{"Thermique", "Électrique", "Camion"}) {
-            choix.ajouter(type.ajouter(t).marges(13, 20).taille(15.5f));
+        for (String t : TYPES) {
+            choix.ajouter(type.ajouter(libelleType(t)).marges(13, 20).taille(15.5f));
         }
 
         Pile p = new Pile();
@@ -154,8 +180,8 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
         p.espace(10);
         p.ajouter(choix);
         p.espace(14);
-        p.ajouter(UITheme.texte("Compatibilité : thermique → places standard ; électrique → standard ou électrique ; "
-                + "camion → places camion uniquement.", 15, false, UITheme.TEXTE_DOUX));
+        p.ajouter(UITheme.paragraphe("Compatibilité : normale ou thermique → places standard ; électrique → standard ou électrique ; "
+                + "camion → places camion uniquement.", 15, UITheme.TEXTE_DOUX, 900));
         p.espace(14);
         Bouton enregistrer = new Bouton("Enregistrer le véhicule", Bouton.Style.NOIR).marges(16, 26).taille(16.5f);
         enregistrer.action(() -> enregistrer(immat.getText(), marque.getText(), modele.getText(), TYPES[type.getChoix()]));
@@ -205,7 +231,9 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
     }
 
     static String libelleType(String type) {
-        switch (type) {
+        switch (type == null ? "" : type) {
+            case "NORMALE":
+                return "Normale";
             case "ELECTRIQUE":
                 return "Électrique";
             case "CAMION":

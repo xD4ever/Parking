@@ -13,8 +13,8 @@ import java.util.function.Consumer;
 
 /** Accueil (maquette p.1) : grande photo, formulaire de recherche, trois cartes explicatives. */
 public class OnboardingView extends JPanel {
-    private static final String[] TYPES = {"Voiture thermique", "Voiture électrique", "Camion"};
-    private static final String[] CODES_TYPES = {"THERMIQUE", "ELECTRIQUE", "CAMION"};
+    private static final String[] TYPES = {"Voiture normale", "Voiture thermique", "Voiture électrique", "Camion"};
+    private static final String[] CODES_TYPES = {"NORMALE", "THERMIQUE", "ELECTRIQUE", "CAMION"};
 
     private final Consumer<Screen> navigate;
     private final Champ.Texte destination = Champ.texte("Gare de Valenciennes", UITheme.CHAMP);
@@ -70,7 +70,7 @@ public class OnboardingView extends JPanel {
         heure.icone(Icones.horloge(18, UITheme.TEXTE));
         destination.gras();
         duree.setSelectedIndex(2);
-        type.setSelectedIndex(1);
+        type.setSelectedIndex(java.util.Arrays.asList(CODES_TYPES).indexOf("ELECTRIQUE"));
 
         // colonnes proportionnelles aux largeurs de la maquette
         Ligne champs = new Ligne(8);

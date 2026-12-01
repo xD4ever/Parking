@@ -1,35 +1,58 @@
 package com.parking.ui.gui.views;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.parking.ui.gui.*;
 import com.parking.ui.gui.Router.Screen;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * Mise en location d'une place en 4 étapes (maquettes p.9 à p.12) :
  * 1. parking et place, 2. accès et clés, 3. créneaux, 4. vérification par un administrateur.
+ * À l'envoi : POST /loueur/places (place EN_VERIFICATION) puis un POST /loueur/places/{id}/disponibilites par plage ouverte.
+ * Les informations d'accès (étape 2) et les documents (étape 4) restent dans l'interface : l'API ne les stocke pas encore.
  */
-public class LouerPlaceView extends JPanel {
+public class LouerPlaceView extends JPanel implements Router.Rafraichissable {
     private static final String[][] ETAPES = {
             {"Parking et place", "Adresse, type, tarif"},
             {"Accès et clés", "Badge, code, description"},
             {"Créneaux", "Quand la place est libre"},
             {"Vérification", "Validée par un admin"}};
+    private static final String[] TYPES_PLACE = {"STANDARD", "ELECTRIQUE", "CAMION"};
+    /** Position utilisée si le loueur n'en indique pas : centre de Valenciennes. */
+    private static final double[] POSITION_PAR_DEFAUT = {50.3570, 3.5235};
 
     private final Consumer<Screen> navigate;
     private final JPanel conteneur = new JPanel(new BorderLayout());
     private int etape = 0;
 
     // Valeurs gardées d'une étape à l'autre
+    private final Champ.Texte nomParking = Champ.texte("Résidence Les Tilleuls", UITheme.CHAMP);
+    private final Champ.Texte adresse = Champ.texte("12 rue Lomprez, 59300 Valenciennes", UITheme.CHAMP);
+    private final Champ.Texte position = Champ.texte("50.3570, 3.5235", UITheme.CHAMP);
+    private final JComboBox<String> mesParkings = Champ.liste(UITheme.CHAMP);
+    private final List<Integer> idsParkings = new ArrayList<>();
+    private int choixParking = 1;   // 0 = un de mes parkings, 1 = nouveau parking
+    private final Champ.Texte numero = Champ.texte("3", UITheme.CHAMP);
     private final Champ.Texte tarif = Champ.texte("1,80", UITheme.CHAMP);
+    private int typePlace = 0;      // index dans TYPES_PLACE
+    private int choixAcces = 3;
+    private int lieuCles = 0;
     private final GrilleCreneaux grille = new GrilleCreneaux();
+    private final JCheckBox recurrent = new JCheckBox();
     private final JLabel resume = UITheme.paragraphe("", 16, new Color(0xD8D9D3), 700);
 
     public LouerPlaceView(Consumer<Screen> navigate) {
@@ -37,6 +60,10 @@ public class LouerPlaceView extends JPanel {
         setLayout(new BorderLayout());
         conteneur.setOpaque(false);
         add(Page.defilante(conteneur, UITheme.FOND, 30, 48), BorderLayout.CENTER);
+        recurrent.setSelected(true);
+        recurrent.setOpaque(false);
+        recurrent.setIcon(new CaseACocher(false));
+        recurrent.setSelectedIcon(new CaseACocher(true));
         // le résumé des revenus suit le planning et le tarif
         grille.auChangement(this::majResume);
         tarif.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
@@ -45,6 +72,32 @@ public class LouerPlaceView extends JPanel {
             public void changedUpdate(javax.swing.event.DocumentEvent e) { majResume(); }
         });
         allerEtape(0);
+    }
+
+    /** À l'ouverture de l'écran : recharge la liste « Un de mes parkings ». */
+    @Override
+    public void rafraichir() {
+        chargerMesParkings();
+        allerEtape(etape);
+    }
+
+    private void chargerMesParkings() {
+        mesParkings.removeAllItems();
+        idsParkings.clear();
+        if (GareoContext.getInstance().estConnecte()) {
+            try {
+                for (JsonNode p : GareoContext.getInstance().getApi().get("/loueur/parkings")) {
+                    idsParkings.add(p.path("id").asInt());
+                    mesParkings.addItem(p.path("nom").asText() + " · " + p.path("adresse").asText());
+                }
+            } catch (ApiClient.ErreurApi ignore) {
+                // liste vide : le loueur peut toujours créer un nouveau parking
+            }
+        }
+        if (idsParkings.isEmpty()) {
+            mesParkings.addItem("Aucun parking enregistré pour l'instant");
+            choixParking = 1;
+        }
     }
 
     /** Affiche l'étape demandée (0 à 3). */
@@ -152,21 +205,21 @@ public class LouerPlaceView extends JPanel {
         Pile p = entete("Ajouter", "un parking ou une place");
 
         // Le parking
-        Champ.Texte nom = Champ.texte("Résidence Les Tilleuls", UITheme.CHAMP);
-        Champ.Texte adresse = Champ.texte("12 rue Lomprez, 59300 Valenciennes", UITheme.CHAMP);
-        JComboBox<String> mesParkings = Champ.liste(UITheme.CHAMP, "Résidence Les Tilleuls · 12 rue Lomprez");
-        hauteur(nom, adresse, mesParkings);
+        hauteur(nomParking, adresse, position, mesParkings);
         JPanel champsParking = new JPanel(new CardLayout());
         champsParking.setOpaque(false);
         champsParking.add(UITheme.grille(3, 16, UITheme.champ("Parking", true, mesParkings), new JLabel(), new JLabel()), "existant");
-        champsParking.add(UITheme.grille(3, 16, UITheme.champ("Nom du parking", true, nom),
-                UITheme.champ("Adresse", true, adresse), new JLabel()), "nouveau");
-        Selecteur choixParking = new Selecteur(Bouton.Style.NOIR, Bouton.Style.GRIS);
+        champsParking.add(UITheme.grille(3, 16, UITheme.champ("Nom du parking", true, nomParking),
+                UITheme.champ("Adresse", true, adresse), UITheme.champ("Position GPS (latitude, longitude)", false, position)), "nouveau");
+        Selecteur selecteurParking = new Selecteur(Bouton.Style.NOIR, Bouton.Style.GRIS);
         Ligne boutonsParking = new Ligne(10);
-        boutonsParking.ajouter(choixParking.ajouter("Un de mes parkings").marges(13, 18).taille(15.5f));
-        boutonsParking.ajouter(choixParking.ajouter("Nouveau parking").marges(13, 18).taille(15.5f));
-        choixParking.auChangement(i -> ((CardLayout) champsParking.getLayout()).show(champsParking, i == 0 ? "existant" : "nouveau"));
-        choixParking.choisir(1);
+        boutonsParking.ajouter(selecteurParking.ajouter("Un de mes parkings").marges(13, 18).taille(15.5f));
+        boutonsParking.ajouter(selecteurParking.ajouter("Nouveau parking").marges(13, 18).taille(15.5f));
+        selecteurParking.auChangement(i -> {
+            choixParking = i;
+            ((CardLayout) champsParking.getLayout()).show(champsParking, i == 0 ? "existant" : "nouveau");
+        });
+        selecteurParking.choisir(choixParking);
 
         Pile parking = new Pile();
         parking.ajouter(UITheme.titreSection("Le parking", 21));
@@ -175,10 +228,10 @@ public class LouerPlaceView extends JPanel {
         parking.espace(16);
         parking.ajouter(champsParking);
         parking.espace(14);
-        parking.ajouter(UITheme.texte("La position GPS (latitude, longitude) est calculée à partir de l'adresse.", 14.5f, false, UITheme.TEXTE_DOUX));
+        parking.ajouter(UITheme.texte("Position GPS facultative : sans elle, le parking est placé au centre de Valenciennes.",
+                14.5f, false, UITheme.TEXTE_DOUX));
 
         // La place
-        Champ.Texte numero = Champ.texte("3", UITheme.CHAMP);
         hauteur(numero, tarif);
         Pile place = new Pile();
         place.ajouter(UITheme.titreSection("La place", 21));
@@ -189,7 +242,7 @@ public class LouerPlaceView extends JPanel {
         place.ajouter(UITheme.libelle("Type de place", true));
         place.espace(10);
         place.ajouter(tuiles(new String[][]{{"Standard", "citadine, berline"}, {"Électrique", "avec borne"}, {"Camion", "grand gabarit"}},
-                UITheme.LIME, UITheme.CHAMP, null, true));
+                UITheme.LIME, UITheme.CHAMP, null, true, typePlace, i -> typePlace = i));
         place.espace(14);
         place.ajouter(UITheme.texte("Prix moyen dans ta zone : 1,60 € à 2,20 € de l'heure.", 14.5f, false, UITheme.TEXTE_DOUX));
 
@@ -207,16 +260,17 @@ public class LouerPlaceView extends JPanel {
         Pile p = entete("Comment", "on y accède ?");
 
         Selecteur acces = new Selecteur(Bouton.Style.NOIR, Bouton.Style.GRIS);
-        Ligne choixAcces = new Ligne(10);
+        Ligne boutonsAcces = new Ligne(10);
         for (String a : new String[]{"Accès libre", "Code portail", "Badge", "Clé", "Télécommande"}) {
-            choixAcces.ajouter(acces.ajouter(a).marges(13, 18).taille(15.5f));
+            boutonsAcces.ajouter(acces.ajouter(a).marges(13, 18).taille(15.5f));
         }
-        acces.choisir(3);
+        acces.choisir(choixAcces);
+        acces.auChangement(i -> choixAcces = i);
 
         Pile cles = new Pile();
         cles.ajouter(UITheme.libelle("Type d'accès", true));
         cles.espace(10);
-        cles.ajouter(choixAcces);
+        cles.ajouter(boutonsAcces);
         cles.espace(18);
         cles.ajouter(UITheme.libelle("Où récupérer la clé ?", true));
         cles.espace(10);
@@ -224,7 +278,7 @@ public class LouerPlaceView extends JPanel {
                 {"Boîte à clés", "Code envoyé après paiement, clé à remettre à la fin."},
                 {"En main propre", "Rendez-vous fixé par messagerie."},
                 {"Chez un commerçant", "Point relais clés partenaire, ouvert 8 h – 20 h."}},
-                UITheme.LIME_PALE, new Color(0xF1F2EE), UITheme.NOIR, false));
+                UITheme.LIME_PALE, new Color(0xF1F2EE), UITheme.NOIR, false, lieuCles, i -> lieuCles = i));
 
         Champ.Texte hauteurMax = Champ.texte("1,90", UITheme.CHAMP);
         hauteur(hauteurMax);
@@ -268,22 +322,16 @@ public class LouerPlaceView extends JPanel {
         planning.espace(16);
         Ligne legende = new Ligne(20);
         legende.ajouter(pointLegende(UITheme.LIME, "Ouvert"));
-        legende.ajouter(pointLegende(UITheme.NOIR, "Déjà réservé"));
         legende.ajouter(pointLegende(UITheme.CHAMP, "Fermé"));
         planning.ajouter(legende);
         p.ajouter(carteBlanche(planning));
         p.espace(18);
 
         // Répétition + estimation des revenus
-        JCheckBox recurrent = new JCheckBox();
-        recurrent.setSelected(true);
-        recurrent.setOpaque(false);
-        recurrent.setIcon(new CaseACocher(false));
-        recurrent.setSelectedIcon(new CaseACocher(true));
         Pile repetition = new Pile();
         repetition.ajouter(UITheme.texte("Répéter chaque semaine", 16.5f, true, UITheme.TEXTE));
         repetition.espace(2);
-        repetition.ajouter(UITheme.texte("Créneau récurrent", 14.5f, false, UITheme.TEXTE_DOUX));
+        repetition.ajouter(UITheme.texte("Sinon : seulement les 7 prochains jours", 14.5f, false, UITheme.TEXTE_DOUX));
         Ligne l = new Ligne(10);
         l.ajouterEtire(repetition);
         l.ajouter(recurrent);
@@ -350,13 +398,144 @@ public class LouerPlaceView extends JPanel {
         barre.add(securite);
         p.ajouter(barre);
         p.espace(18);
-        p.ajouter(boutons("Précédent", () -> allerEtape(2), "Envoyer pour vérification", () -> {
-            JOptionPane.showMessageDialog(this, "Ta place est envoyée pour vérification. Réponse sous 24 h.",
-                    "Louer ma place", JOptionPane.INFORMATION_MESSAGE);
-            allerEtape(0);
-            navigate.accept(Screen.LOUEUR);
-        }));
+        p.ajouter(boutons("Précédent", () -> allerEtape(2), "Envoyer pour vérification", this::envoyer));
         return p;
+    }
+
+    // ---------- Envoi à l'API ----------
+
+    /** Crée la place (EN_VERIFICATION) puis ses créneaux d'ouverture. */
+    private void envoyer() {
+        GareoContext ctx = GareoContext.getInstance();
+        if (!ctx.estConnecte()) {
+            JOptionPane.showMessageDialog(this, "Connecte-toi (ou crée ton compte) pour publier ta place : "
+                    + "ce que tu as saisi est conservé.", "Louer ma place", JOptionPane.INFORMATION_MESSAGE);
+            ctx.setInscriptionDemandee(false);
+            ctx.setApresConnexion(Screen.ADD_PLACE);
+            navigate.accept(Screen.AUTH);
+            return;
+        }
+
+        Map<String, Object> corps = new LinkedHashMap<>();
+        if (choixParking == 0) {
+            int i = mesParkings.getSelectedIndex();
+            if (idsParkings.isEmpty() || i < 0 || i >= idsParkings.size()) {
+                refuser(0, "Choisis un de tes parkings, ou crée un nouveau parking.");
+                return;
+            }
+            corps.put("parkingId", idsParkings.get(i));
+        } else {
+            if (nomParking.getText().isBlank() || adresse.getText().isBlank()) {
+                refuser(0, "Indique le nom et l'adresse du parking.");
+                return;
+            }
+            double[] gps = lirePosition();
+            if (gps == null) {
+                refuser(0, "Position GPS invalide : écris « latitude, longitude » (ex : 50.3570, 3.5235) ou laisse le champ vide.");
+                return;
+            }
+            corps.put("nouveauParking", Map.of("nom", nomParking.getText().trim(), "adresse", adresse.getText().trim(),
+                    "latitude", gps[0], "longitude", gps[1]));
+        }
+        if (numero.getText().isBlank()) {
+            refuser(0, "Indique le numéro de la place.");
+            return;
+        }
+        Long tarifCentimes = lireTarifCentimes();
+        if (tarifCentimes == null) {
+            refuser(0, "Tarif horaire invalide (ex : 1,80).");
+            return;
+        }
+        List<int[]> plages = grille.plages();
+        if (plages.isEmpty()) {
+            refuser(2, "Ouvre au moins un créneau dans le planning.");
+            return;
+        }
+        corps.put("numero", numero.getText().trim());
+        corps.put("typePlace", TYPES_PLACE[typePlace]);
+        corps.put("tarifHoraireCentimes", tarifCentimes);
+
+        ApiClient api = ctx.getApi();
+        int idPlace;
+        try {
+            idPlace = api.post("/loueur/places", corps).path("id").asInt();
+        } catch (ApiClient.ErreurApi e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "Publication impossible", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        try {
+            for (int[] plage : plages) {
+                LocalDateTime[] dates = datesPlage(plage);
+                api.post("/loueur/places/" + idPlace + "/disponibilites", Map.of(
+                        "debut", ApiClient.iso(dates[0]), "fin", ApiClient.iso(dates[1]), "recurrente", recurrent.isSelected()));
+            }
+        } catch (ApiClient.ErreurApi e) {
+            JOptionPane.showMessageDialog(this, "La place est créée mais un créneau n'a pas pu être enregistré : " + e.getMessage(),
+                    "Louer ma place", JOptionPane.WARNING_MESSAGE);
+        }
+        ctx.rafraichirUtilisateur(); // un conducteur qui publie sa première place devient loueur
+        JOptionPane.showMessageDialog(this, "Ta place est envoyée pour vérification : elle apparaîtra dans les recherches "
+                + "dès qu'un administrateur l'aura validée.", "Louer ma place", JOptionPane.INFORMATION_MESSAGE);
+        reinitialiser();
+        navigate.accept(Screen.LOUEUR);
+    }
+
+    private void refuser(int etapeAReprendre, String message) {
+        allerEtape(etapeAReprendre);
+        JOptionPane.showMessageDialog(this, message, "Louer ma place", JOptionPane.WARNING_MESSAGE);
+    }
+
+    /** « 50.357, 3.52 » -> {50.357, 3.52} ; vide -> centre de Valenciennes ; invalide -> null. */
+    private double[] lirePosition() {
+        String texte = position.getText().trim();
+        if (texte.isEmpty()) {
+            return POSITION_PAR_DEFAUT;
+        }
+        String[] parties = texte.split("[,;\\s]+");
+        try {
+            double lat = Double.parseDouble(parties[0]);
+            double lng = Double.parseDouble(parties[1]);
+            return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? new double[]{lat, lng} : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** « 1,80 » -> 180 ; vide -> tarif indiqué (1,80 €) ; invalide -> null. */
+    private Long lireTarifCentimes() {
+        String texte = tarif.getText().isBlank() ? "1,80" : tarif.getText().trim();
+        try {
+            double euros = Double.parseDouble(texte.replace(',', '.').replace("€", "").trim());
+            return euros < 0 ? null : Math.round(euros * 100);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Dates d'une plage {jour (0 = lundi), heure de début, heure de fin}.
+     * Hebdomadaire : à partir du lundi de cette semaine ; sinon : la prochaine fois que ce jour arrive.
+     */
+    private LocalDateTime[] datesPlage(int[] plage) {
+        LocalDate aujourdhui = LocalDate.now();
+        DayOfWeek jour = DayOfWeek.of(plage[0] + 1);
+        LocalDate date = recurrent.isSelected()
+                ? aujourdhui.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(plage[0])
+                : aujourdhui.with(TemporalAdjusters.nextOrSame(jour));
+        return new LocalDateTime[]{date.atTime(plage[1], 0), date.atTime(plage[2], 0)};
+    }
+
+    /** Vide le formulaire après une publication réussie. */
+    private void reinitialiser() {
+        for (Champ.Texte c : new Champ.Texte[]{nomParking, adresse, position, numero, tarif}) {
+            c.setText("");
+        }
+        typePlace = 0;
+        choixAcces = 3;
+        lieuCles = 0;
+        recurrent.setSelected(true);
+        grille.reinitialiser();
+        etape = 0;
     }
 
     private JComponent document(String titre, String statut, Etiquette.Style style, String texte, boolean aDeposer) {
@@ -444,9 +623,11 @@ public class LouerPlaceView extends JPanel {
 
     /**
      * Grandes tuiles à choix unique (type de place, lieu des clés).
-     * centre = texte centré (type de place) ; bordActif = bord de la tuile choisie (null = sans bord).
+     * centre = texte centré (type de place) ; bordActif = bord de la tuile choisie (null = sans bord) ;
+     * choisie = tuile sélectionnée au départ ; auChoix = appelé avec l'index de la tuile cliquée.
      */
-    private static JComponent tuiles(String[][] textes, Color fondActif, Color fondInactif, Color bordActif, boolean centre) {
+    private static JComponent tuiles(String[][] textes, Color fondActif, Color fondInactif, Color bordActif, boolean centre,
+                                     int choisie, IntConsumer auChoix) {
         JPanel grille = UITheme.grille(textes.length, 12);
         List<Carte> cartes = new ArrayList<>();
         for (int i = 0; i < textes.length; i++) {
@@ -463,8 +644,8 @@ public class LouerPlaceView extends JPanel {
                 p.espace(2);
                 p.ajouter(sous);
             }
-            Carte c = new Carte(i == 0 ? fondActif : fondInactif).rayon(22).marge(centre ? 24 : 16, 16);
-            if (i == 0 && bordActif != null) {
+            Carte c = new Carte(i == choisie ? fondActif : fondInactif).rayon(22).marge(centre ? 24 : 16, 16);
+            if (i == choisie && bordActif != null) {
                 c.bord(bordActif, 2f);
             }
             c.add(p);
@@ -478,6 +659,7 @@ public class LouerPlaceView extends JPanel {
                         cartes.get(j).setFond(j == index ? fondActif : fondInactif);
                         cartes.get(j).setBord(j == index ? bordActif : null);
                     }
+                    auChoix.accept(index);
                 }
             });
             grille.add(c);
@@ -561,18 +743,7 @@ public class LouerPlaceView extends JPanel {
         private Runnable auChangement = () -> { };
 
         GrilleCreneaux() {
-            // ouverture de démonstration : du lundi au vendredi 8 h-16 h, week-end 16 h-20 h
-            for (int jour = 0; jour < 5; jour++) {
-                for (int ligne = 1; ligne <= 4; ligne++) {
-                    cases[ligne][jour] = OUVERT;
-                }
-            }
-            for (int jour = 5; jour < 7; jour++) {
-                cases[5][jour] = OUVERT;
-                cases[6][jour] = OUVERT;
-            }
-            cases[2][4] = RESERVE; // vendredi 10 h
-            cases[3][2] = RESERVE; // mercredi 12 h
+            remplirParDefaut();
             setPreferredSize(new Dimension(700, 34 + 8 * 51));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
@@ -590,6 +761,49 @@ public class LouerPlaceView extends JPanel {
 
         void auChangement(Runnable r) {
             this.auChangement = r;
+        }
+
+        /** Proposition de départ : du lundi au vendredi 8 h-16 h, le week-end 16 h-20 h. */
+        private void remplirParDefaut() {
+            for (int[] ligne : cases) {
+                java.util.Arrays.fill(ligne, FERME);
+            }
+            for (int jour = 0; jour < 5; jour++) {
+                for (int ligne = 1; ligne <= 4; ligne++) {
+                    cases[ligne][jour] = OUVERT;
+                }
+            }
+            for (int jour = 5; jour < 7; jour++) {
+                cases[5][jour] = OUVERT;
+                cases[6][jour] = OUVERT;
+            }
+        }
+
+        void reinitialiser() {
+            remplirParDefaut();
+            repaint();
+            auChangement.run();
+        }
+
+        /**
+         * Plages ouvertes, cases consécutives d'un même jour fusionnées :
+         * {jour (0 = lundi), heure de début, heure de fin}. Ex : lundi 8 h-16 h -> {0, 8, 16}.
+         */
+        List<int[]> plages() {
+            List<int[]> res = new ArrayList<>();
+            for (int jour = 0; jour < 7; jour++) {
+                int debut = -1;
+                for (int ligne = 0; ligne <= cases.length; ligne++) {
+                    boolean ouvert = ligne < cases.length && cases[ligne][jour] != FERME;
+                    if (ouvert && debut < 0) {
+                        debut = ligne;
+                    } else if (!ouvert && debut >= 0) {
+                        res.add(new int[]{jour, HEURE_DEBUT + 2 * debut, HEURE_DEBUT + 2 * ligne});
+                        debut = -1;
+                    }
+                }
+            }
+            return res;
         }
 
         /** Heures ouvertes par semaine (les cases réservées sont ouvertes et déjà louées). */

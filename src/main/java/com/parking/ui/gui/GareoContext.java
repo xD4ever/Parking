@@ -1,43 +1,89 @@
 package com.parking.ui.gui;
 
 import com.parking.modele.utilisateur.Utilisateur;
+import com.parking.ui.gui.Router.Screen;
 
-/** État partagé par les écrans : le client de l'API et l'utilisateur connecté. */
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+/** État partagé par les écrans : le client de l'API, l'utilisateur connecté et les choix en cours. */
 public final class GareoContext {
     private static final GareoContext INSTANCE = new GareoContext();
-    private ApiClient api = new ApiClient("http://localhost:7070/api/v1");
+    private ApiClient api;
     private Utilisateur utilisateur;
     private boolean inscriptionDemandee;
     private Recherche recherche = Recherche.parDefaut();
+    private Integer placeChoisie;
+    private String vehiculeParDefaut;
+    private Screen apresConnexion;
 
-    /** Critères saisis sur l'accueil, affichés en haut des résultats. typeVehicule : THERMIQUE, ELECTRIQUE ou CAMION. */
-    public record Recherche(String destination, java.time.LocalDateTime debut, int heures, String typeVehicule) {
+    /** Critères saisis sur l'accueil, affichés en haut des résultats. typeVehicule : NORMALE, THERMIQUE, ELECTRIQUE ou CAMION. */
+    public record Recherche(String destination, LocalDateTime debut, int heures, String typeVehicule) {
         static Recherche parDefaut() {
-            java.time.LocalDateTime demain14h = java.time.LocalDate.now().plusDays(1).atTime(14, 0);
+            LocalDateTime demain14h = LocalDate.now().plusDays(1).atTime(14, 0);
             return new Recherche("Gare de Valenciennes", demain14h, 3, "ELECTRIQUE");
         }
     }
 
-    public Recherche getRecherche() { return recherche; }
-    public void setRecherche(Recherche recherche) { this.recherche = recherche; }
+    private GareoContext() {
+        configurer("http://localhost:7070/api/v1");
+    }
 
-    private GareoContext() { }
     public static GareoContext getInstance() { return INSTANCE; }
 
     /** Adresse de l'API REST (appelé une fois au démarrage par Main). */
-    public void configurer(String urlApi) { this.api = new ApiClient(urlApi); }
+    public void configurer(String urlApi) {
+        this.api = new ApiClient(urlApi);
+        // jeton refusé par l'API : on repasse en mode « sans compte »
+        api.surSessionExpiree(() -> utilisateur = null);
+    }
 
     public ApiClient getApi() { return api; }
     public Utilisateur getUtilisateur() { return utilisateur; }
     public void setUtilisateur(Utilisateur utilisateur) { this.utilisateur = utilisateur; }
+    public boolean estConnecte() { return utilisateur != null; }
+
+    public Recherche getRecherche() { return recherche; }
+    public void setRecherche(Recherche recherche) { this.recherche = recherche; }
+
+    /** Place ouverte dans l'écran de détail (id de l'API). */
+    public Integer getPlaceChoisie() { return placeChoisie; }
+    public void setPlaceChoisie(Integer placeChoisie) { this.placeChoisie = placeChoisie; }
+
+    /** Immatriculation du véhicule choisi par défaut dans « Profil et véhicules ». */
+    public String getVehiculeParDefaut() { return vehiculeParDefaut; }
+    public void setVehiculeParDefaut(String immatriculation) { this.vehiculeParDefaut = immatriculation; }
 
     /** Onglet à ouvrir sur l'écran de connexion : true = « Créer un compte ». */
     public boolean isInscriptionDemandee() { return inscriptionDemandee; }
     public void setInscriptionDemandee(boolean inscription) { this.inscriptionDemandee = inscription; }
 
+    /** Écran à rouvrir après la connexion (ex : la place qu'on voulait réserver). */
+    public void setApresConnexion(Screen ecran) { this.apresConnexion = ecran; }
+
+    public Screen consommerApresConnexion(Screen parDefaut) {
+        Screen e = apresConnexion == null ? parDefaut : apresConnexion;
+        apresConnexion = null;
+        return e;
+    }
+
+    /** Relit le compte depuis l'API (rôle à jour). */
+    public void rafraichirUtilisateur() {
+        if (utilisateur == null) {
+            return;
+        }
+        try {
+            utilisateur = api.moi();
+        } catch (ApiClient.ErreurApi ignore) {
+            // compte inchangé : l'écran suivant affichera l'erreur s'il y en a une
+        }
+    }
+
     public void deconnecter() {
         api.deconnexion();
         utilisateur = null;
+        vehiculeParDefaut = null;
+        apresConnexion = null;
     }
 
     /** « Malek Zouch » -> « MZ ». */

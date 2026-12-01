@@ -45,6 +45,17 @@ public class Tableau extends Carte {
         ajouterLigne(cellules, true, 15);
     }
 
+    /** Ligne de message sur toute la largeur (« Aucune place en attente... »), hors des colonnes. */
+    public void ajouterMessage(String texte) {
+        JPanel ligne = new JPanel(new BorderLayout());
+        ligne.setOpaque(false);
+        ligne.setBorder(new CompoundBorder(
+                new MatteBorder(1, 0, 0, 0, UITheme.LIGNE),
+                new EmptyBorder(15, margeCote, 15, margeCote)));
+        ligne.add(UITheme.texte(texte, 15, false, UITheme.TEXTE_DOUX), BorderLayout.WEST);
+        lignes.ajouter(ligne);
+    }
+
     /** Texte de cellule standard. */
     public static JLabel cellule(String texte, boolean gras) {
         return UITheme.texte(texte, 15, gras, UITheme.TEXTE);

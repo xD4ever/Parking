@@ -52,7 +52,7 @@ class ApiIntegrationTest {
 
         Configuration config = Configuration.charger().avec(Map.of(
                 "db.url", url, "db.user", user, "db.password", mdp,
-                "app.port", "0", "banque.mode", "ACCEPTER",
+                "app.port", "0", "banque.mode", "ACCEPTER", "demo.donnees", "false",
                 "admin.email", ADMIN_EMAIL, "admin.motDePasse", ADMIN_MDP,
                 "jwt.secret", "secret-de-test-suffisamment-long-pour-hmac-256"));
 
@@ -125,6 +125,7 @@ class ApiIntegrationTest {
         int electrique = placeValidee(loueur, "ELECTRIQUE", 250, lat);
         int camion = placeValidee(loueur, "CAMION", 400, lat);
 
+        assertEquals(Set.of(standard), idsTrouves("NORMALE", lat));
         assertEquals(Set.of(standard), idsTrouves("THERMIQUE", lat));
         assertEquals(Set.of(standard, electrique), idsTrouves("ELECTRIQUE", lat));
         assertEquals(Set.of(camion), idsTrouves("CAMION", lat));
@@ -313,6 +314,8 @@ class ApiIntegrationTest {
         String c = nouveauCompte("CONDUCTEUR");
         String immat = vehicule(c, "ELECTRIQUE");
         assertEquals(1, appel("GET", "/moi/vehicules", c, null).json.size());
+        vehicule(c, "NORMALE"); // type accepté par l'API et par la contrainte CHECK de la base
+        assertEquals(2, appel("GET", "/moi/vehicules", c, null).json.size());
         assertEquals(409, appel("POST", "/moi/vehicules", c, Map.of(
                 "immatriculation", immat, "marque", "R", "modele", "Z", "typeVehicule", "ELECTRIQUE")).statut);
         assertEquals(400, appel("POST", "/moi/vehicules", c, Map.of(

@@ -6,24 +6,51 @@ API REST Java 17 + Javalin + JDBC pur (PostgreSQL). Contrat partagé avec le fro
 ## Lancer l'application (API + interface Gareo)
 
 1. Démarrer la base PostgreSQL. Au choix :
-   - **Docker** (base `parking_db`, utilisateur `parking_user`) : `docker compose -f src/docker-compose.yml up -d`
-   - **PostgreSQL installé sur le PC** : créer la base puis définir `DB_URL` / `DB_USER` :
-     ```bash
-     psql -U postgres -c "CREATE DATABASE parking_db"
+   - **PostgreSQL installé sur le PC** (port 5432) : créer la base avec le compte `postgres`.
+     Sous Windows, `psql` n'est pas dans le PATH : l'appeler par son chemin complet (PowerShell) :
+     ```powershell
+     & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -c "CREATE DATABASE parking_db"
      ```
-2. Définir les variables d'environnement (IntelliJ : Run → Edit Configurations → Environment variables) :
-   ```
-   DB_PASSWORD=parking_password;JWT_SECRET=une-longue-chaine-aleatoire-de-32-caracteres-minimum;ADMIN_EMAIL=admin@parking.fr;ADMIN_MOT_DE_PASSE=Admin12345!
-   ```
-   (avec un PostgreSQL local, ajouter `DB_USER=postgres` et mettre son mot de passe dans `DB_PASSWORD`)
+     Ou, dans IntelliJ : fenêtre **Database** → connexion `postgres@localhost` → console → `CREATE DATABASE parking_db;`
+   - **Docker** (base `parking_db`, utilisateur `parking_user`) : `docker compose -f src/docker-compose.yml up -d`.
+     Le conteneur publie le port 5432 : si un PostgreSQL local tourne déjà sur ce port, arrêter l'un des deux.
+2. Définir les variables d'environnement (IntelliJ : Run → Edit Configurations → `Main` → Environment variables) :
+   - avec le PostgreSQL local :
+     ```
+     DB_USER=postgres;DB_PASSWORD=<mot de passe postgres>;JWT_SECRET=une-longue-chaine-aleatoire-de-32-caracteres-minimum;ADMIN_EMAIL=admin@parking.fr;ADMIN_MOT_DE_PASSE=Admin12345!
+     ```
+   - avec Docker : la même ligne avec `DB_USER=parking_user;DB_PASSWORD=parking_password`.
+
+   Sans `ADMIN_EMAIL` / `ADMIN_MOT_DE_PASSE`, aucun administrateur n'est créé et les nouvelles places ne peuvent pas être validées.
 3. Lancer `com.parking.Main` dans IntelliJ (ou `mvn exec:java`) : l'API démarre sur
    http://localhost:7070/api/v1 puis la fenêtre Gareo s'ouvre. Les tables sont créées automatiquement (`schema.sql`).
+   Si la base est injoignable, une fenêtre « API indisponible » affiche la cause (mot de passe, base absente...).
+
+Au premier démarrage sur une base vide, **5 places de démonstration** (celles des maquettes, à Valenciennes) sont créées
+et déjà validées : la recherche « Gare de Valenciennes » fonctionne tout de suite. Désactivable avec `DEMO_DONNEES=false`.
 
 Options de `Main` : `--api` (serveur seul), `--gui` (interface seule, l'API doit déjà tourner ; adresse via `API_URL`).
 
+Variables d'environnement : chaque clé de `config.properties` en majuscules, `.` → `_`, et `_` entre les mots
+d'une clé en camelCase (`db.url` → `DB_URL`, `admin.motDePasse` → `ADMIN_MOT_DE_PASSE`).
+
+## Interface Gareo
+
 L'interface **ne touche jamais la base** : elle appelle l'API REST via `ui/gui/ApiClient` (HTTP + JWT).
-Aujourd'hui la connexion et l'inscription sont branchées sur l'API ; les autres écrans affichent encore des données de maquette
-et se brancheront avec `GareoContext.getInstance().getApi().get("/places/recherche?...")`, etc. (routes dans `openapi.yaml`).
+
+| Écran | Appels à l'API |
+|---|---|
+| Connexion / inscription | `POST /auth/connexion`, `POST /auth/inscription` |
+| Profil et véhicules | `GET/POST /moi/vehicules`, `DELETE /moi/vehicules/{immat}` |
+| Résultats de recherche | `GET /places/recherche` (filtre `zone` = destination ; sinon toutes les places compatibles) |
+| Détail et paiement | `GET /places/{id}`, `POST /reservations`, `POST /reservations/{id}/paiement` |
+| Mes réservations | `GET /moi/reservations`, paiement, `POST /reservations/{id}/annulation`, reçu |
+| Louer ma place (4 étapes) | `GET /loueur/parkings`, `POST /loueur/places`, `POST /loueur/places/{id}/disponibilites` |
+| Espace loueur | `GET /loueur/revenus`, `GET /loueur/places`, `PUT /loueur/places/{id}` (activer / désactiver) |
+| Administration | `GET /admin/statistiques`, `GET /admin/places`, `POST .../validation`, `GET/DELETE /admin/utilisateurs` |
+
+Restent des maquettes (hors périmètre du TP côté serveur) : suivi en direct, espace pro, soir de match, vision future,
+ainsi que les informations d'accès (étape 2) et les documents (étape 4) de « Louer ma place », que l'API ne stocke pas.
 
 ## Lancer les tests
 
@@ -37,7 +64,8 @@ mvn test
 - `ApiIntegrationTest` : démarre le vrai serveur sur la base **`parking_test` (vidée à chaque lancement)** et teste
   inscription/connexion, rôles, recherche, réservation + paiement, paiement refusé, double réservation (409),
   10 réservations simultanées (une seule gagne), annulation et remboursement.
-  Si la base n'est pas joignable, ces tests sont **ignorés** (« Tests run: 0 ») et non en échec : vérifier qu'il y a bien 11 tests exécutés.
+  Si la base n'est pas joignable, ces tests sont **ignorés** (« Tests run: 0 ») et non en échec : vérifier que
+  `ApiIntegrationTest` exécute bien 12 tests (33 tests au total).
 
 ## Architecture
 
