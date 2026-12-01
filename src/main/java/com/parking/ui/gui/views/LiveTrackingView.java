@@ -29,9 +29,8 @@ public class LiveTrackingView extends JPanel {
         droite.add(notifications(), BorderLayout.NORTH);
         colonnes.add(droite, BorderLayout.EAST);
 
+        // le lien « ‹ page précédente » est ajouté au-dessus par la fenêtre (GareoMainFrame)
         Pile p = new Pile();
-        p.ajouterNaturel(PlaceDetailView.lienRetour("Mes réservations", () -> navigate.accept(Screen.RESERVATIONS)));
-        p.espace(8);
         JLabel titre = new JLabel("<html><nobr>Suivi <b>en direct</b> " + UITheme.point("·") + " Parking Gare B14</nobr></html>");
         titre.setFont(UITheme.titre(46, false));
         p.ajouter(titre);

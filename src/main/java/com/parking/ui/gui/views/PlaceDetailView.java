@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,9 +26,12 @@ import java.util.function.Consumer;
  * Détail d'une place et réservation (maquette p.6).
  * Données : GET /places/{id} (créneaux d'ouverture et créneaux déjà pris) et GET /moi/vehicules.
  * Réserver : POST /reservations (place bloquée, EN_ATTENTE) puis POST /reservations/{id}/paiement.
+ * Invité : il choisit seulement un type de véhicule ; le paiement se fait après connexion (retour ici ensuite).
  */
 public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
     private static final String[] MODES = {"CARTE_BANCAIRE", "PAYPAL", "APPLE_PAY", "GOOGLE_PAY"};
+    /** Types proposés à un invité (le dernier est le camion). */
+    private static final String[] TYPES_INVITE = {"NORMALE", "THERMIQUE", "ELECTRIQUE", "CAMION"};
 
     /** Un véhicule du conducteur connecté. */
     private record MonVehicule(String immatriculation, String marque, String modele, String type) {
@@ -70,19 +74,11 @@ public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
         add(Page.defilante(conteneur, UITheme.FOND, 22, 48), BorderLayout.CENTER);
     }
 
-    /** « ‹ Retour aux résultats » */
-    static JComponent lienRetour(String texte, Runnable action) {
-        Bouton b = new Bouton(texte, Bouton.Style.TEXTE).icone(Icones.chevronGauche(15, UITheme.TEXTE)).marges(6, 0).taille(15.5f);
-        b.action(action);
-        return b;
-    }
-
     @Override
     public void rafraichir() {
         Integer id = GareoContext.getInstance().getPlaceChoisie();
+        // le lien « ‹ page précédente » est ajouté au-dessus par la fenêtre (GareoMainFrame)
         Pile page = new Pile();
-        page.ajouterNaturel(lienRetour("Retour aux résultats", () -> navigate.accept(Screen.SEARCH)));
-        page.espace(6);
         if (id == null) {
             page.ajouter(EtatVide.carte("Aucune place choisie", "Choisis une place dans les résultats de recherche.", null));
         } else {
@@ -256,10 +252,15 @@ public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
                 boiteInfo("Durée", heures + " h · fin " + Formats.heure(fin))));
         p.espace(20);
 
-        boolean connecte = GareoContext.getInstance().estConnecte();
+        boolean invite = GareoContext.getInstance().estInvite();
         String[] libelles;
-        if (!connecte) {
-            libelles = new String[]{"Connecte-toi pour choisir ton véhicule"};
+        if (invite) {
+            // invité : un type de véhicule (pré-rempli par la recherche) ; ses véhicules viendront après connexion
+            libelles = new String[TYPES_INVITE.length];
+            for (int i = 0; i < TYPES_INVITE.length; i++) {
+                libelles[i] = "Voiture " + VehiculesView.libelleType(TYPES_INVITE[i]).toLowerCase();
+            }
+            libelles[TYPES_INVITE.length - 1] = "Camion";
         } else if (vehicules.isEmpty()) {
             libelles = new String[]{"Aucun véhicule enregistré"};
         } else {
@@ -269,12 +270,16 @@ public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
         }
         choixVehicule = Champ.liste(UITheme.CHAMP, libelles);
         choixVehicule.setPreferredSize(new Dimension(100, 56));
-        choixVehicule.setEnabled(connecte && !vehicules.isEmpty());
-        if (!vehicules.isEmpty()) {
+        if (invite) {
+            int i = Arrays.asList(TYPES_INVITE).indexOf(GareoContext.getInstance().getRecherche().typeVehicule());
+            choixVehicule.setSelectedIndex(Math.max(0, i));
+        } else if (vehicules.isEmpty()) {
+            choixVehicule.setEnabled(false);
+        } else {
             choixVehicule.setSelectedIndex(vehiculeConseille());
         }
         choixVehicule.addActionListener(e -> majEtat());
-        p.ajouter(UITheme.champ("Véhicule", true, choixVehicule));
+        p.ajouter(UITheme.champ(invite ? "Type de véhicule" : "Véhicule", true, choixVehicule));
         p.espace(16);
         JSeparator sep = new JSeparator();
         sep.setForeground(UITheme.LIGNE);
@@ -287,14 +292,25 @@ public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
         total.setFont(UITheme.titre(36, true));
         p.ajouter(new Ligne(8).ajouter(UITheme.texte("Total", 16, true, UITheme.TEXTE)).pousser().ajouter(total));
         p.espace(14);
-        p.ajouter(UITheme.libelle("Moyen de paiement", false));
-        p.espace(8);
-        p.ajouter(moyenPaiement());
+        if (invite) {
+            p.ajouter(paiementApresConnexion());
+        } else {
+            p.ajouter(UITheme.libelle("Moyen de paiement", false));
+            p.espace(8);
+            p.ajouter(moyenPaiement());
+        }
         p.espace(14);
         p.ajouter(optionPlaceExacte());
         p.espace(16);
         p.ajouter(payer);
-        p.espace(14);
+        p.espace(12);
+        if (invite) {
+            Ligne inscription = new Ligne(6);
+            inscription.ajouter(UITheme.texte("Pas encore de compte ?", 14.5f, false, UITheme.TEXTE_DOUX));
+            inscription.ajouter(UITheme.lien("Créer un compte", 14.5f, UITheme.TEXTE, () -> seConnecter(true)));
+            p.ajouterCentre(inscription);
+            p.espace(12);
+        }
         JLabel cadenas = new JLabel(Icones.cadenas(17, UITheme.TEXTE));
         cadenas.setVerticalAlignment(SwingConstants.TOP);
         Ligne note = new Ligne(10);
@@ -331,9 +347,19 @@ public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
         return i >= 0 && i < vehicules.size() ? vehicules.get(i) : null;
     }
 
-    /** Même règle que le serveur : Vehicule.estCompatible (thermique -> standard, électrique -> standard ou électrique...). */
+    /** Même règle que le serveur : Vehicule.estCompatible (normale/thermique -> standard, électrique -> standard ou électrique...). */
     private boolean compatible(MonVehicule v) {
-        return Vehicule.typesCompatibles(TypeVehicule.valueOf(v.type())).contains(TypePlace.valueOf(typePlace));
+        return compatible(v.type());
+    }
+
+    private boolean compatible(String typeVehicule) {
+        return Vehicule.typesCompatibles(TypeVehicule.valueOf(typeVehicule)).contains(TypePlace.valueOf(typePlace));
+    }
+
+    /** Type choisi par l'invité dans la liste. */
+    private String typeInvite() {
+        int i = choixVehicule == null ? 0 : Math.max(0, choixVehicule.getSelectedIndex());
+        return TYPES_INVITE[i];
     }
 
     /** Message sous les informations (vert/rouge) et bouton de paiement, selon la place, le créneau et le véhicule. */
@@ -348,9 +374,18 @@ public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
             bloquer("La place n'est pas ouverte sur tout ton créneau : regarde ses horaires ci-dessous.", prix);
         } else if (occupee) {
             bloquer("Cette place est déjà réservée sur ton créneau.", prix);
-        } else if (!GareoContext.getInstance().estConnecte()) {
-            barre(UITheme.NOIR, null, "Le compte n'est demandé qu'au moment de réserver : connecte-toi pour continuer.");
-            bouton("Se connecter pour réserver", true, this::seConnecter);
+        } else if (GareoContext.getInstance().estInvite()) {
+            String type = typeInvite();
+            String sujet = "CAMION".equals(type) ? "un camion" : "une voiture " + VehiculesView.libelleType(type).toLowerCase();
+            if (!compatible(type)) {
+                bloquer("<b>" + Character.toUpperCase(sujet.charAt(0)) + sujet.substring(1) + "</b> ne peut pas occuper une place "
+                        + Formats.typePlace(typePlace).toLowerCase() + ".", prix);
+            } else {
+                boolean recharge = "ELECTRIQUE".equals(typePlace) && "ELECTRIQUE".equals(type);
+                barre(UITheme.NOIR, Icones.coche(18, UITheme.LIME),
+                        "Compatible avec " + sujet.replaceFirst("^(un|une) ", "$1 <b>") + "</b>" + (recharge ? " : recharge disponible." : "."));
+                bouton("Se connecter pour réserver · " + Formats.euros(prix), true, () -> seConnecter(false));
+            }
         } else if (v == null) {
             barre(UITheme.NOIR, null, "Ajoute ton véhicule dans ton profil pour pouvoir réserver.");
             bouton("Ajouter un véhicule", true, () -> navigate.accept(Screen.PROFILE));
@@ -455,10 +490,28 @@ public class PlaceDetailView extends JPanel implements Router.Rafraichissable {
 
     // ---------- Actions ----------
 
-    private void seConnecter() {
-        GareoContext.getInstance().setInscriptionDemandee(false);
-        GareoContext.getInstance().setApresConnexion(Screen.DETAIL);
+    /** Ouvre la connexion (ou l'inscription) en revenant ensuite sur cette place. */
+    private void seConnecter(boolean inscription) {
+        GareoContext.getInstance().setInscriptionDemandee(inscription);
+        GareoContext.getInstance().setEcranApresConnexion(Screen.DETAIL);
         navigate.accept(Screen.AUTH);
+    }
+
+    /** Invité : on lui explique qu'il paiera après s'être connecté, sans perdre sa recherche. */
+    private JComponent paiementApresConnexion() {
+        Pile textes = new Pile();
+        textes.ajouter(UITheme.texte("Paiement après connexion", 15.5f, true, UITheme.TEXTE));
+        textes.espace(3);
+        textes.ajouter(UITheme.paragraphe("Tu choisiras ton véhicule et ta carte une fois connecté. "
+                + "Ta recherche est gardée, tu reviens directement ici.", 14, UITheme.TEXTE_DOUX, 330));
+        JLabel icone = new JLabel(Icones.carteBancaire(22, UITheme.TEXTE));
+        icone.setVerticalAlignment(SwingConstants.TOP);
+        Ligne l = new Ligne(12);
+        l.ajouter(icone);
+        l.ajouterEtire(textes);
+        Carte c = new Carte(UITheme.CHAMP).rayon(18).marge(14, 16);
+        c.add(l);
+        return c;
     }
 
     /** Bloque la place (réservation EN_ATTENTE) puis la paie. */

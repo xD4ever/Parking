@@ -407,11 +407,12 @@ public class LouerPlaceView extends JPanel implements Router.Rafraichissable {
     /** Crée la place (EN_VERIFICATION) puis ses créneaux d'ouverture. */
     private void envoyer() {
         GareoContext ctx = GareoContext.getInstance();
-        if (!ctx.estConnecte()) {
-            JOptionPane.showMessageDialog(this, "Connecte-toi (ou crée ton compte) pour publier ta place : "
-                    + "ce que tu as saisi est conservé.", "Louer ma place", JOptionPane.INFORMATION_MESSAGE);
+        if (ctx.estInvite()) {
+            // invité : on lui demande de se connecter ; ses saisies restent, il revient sur cette étape
+            JOptionPane.showMessageDialog(this, "Connecte-toi ou crée ton compte pour envoyer ta place.\n"
+                    + "Tes informations sont gardées : tu reviendras directement ici.", "Louer ma place", JOptionPane.INFORMATION_MESSAGE);
             ctx.setInscriptionDemandee(false);
-            ctx.setApresConnexion(Screen.ADD_PLACE);
+            ctx.setEcranApresConnexion(Screen.ADD_PLACE);
             navigate.accept(Screen.AUTH);
             return;
         }

@@ -15,7 +15,8 @@ public final class GareoContext {
     private Recherche recherche = Recherche.parDefaut();
     private Integer placeChoisie;
     private String vehiculeParDefaut;
-    private Screen apresConnexion;
+    /** Écran à afficher juste après la connexion (là où l'invité voulait aller), ou null. */
+    private Screen ecranApresConnexion;
 
     /** Critères saisis sur l'accueil, affichés en haut des résultats. typeVehicule : NORMALE, THERMIQUE, ELECTRIQUE ou CAMION. */
     public record Recherche(String destination, LocalDateTime debut, int heures, String typeVehicule) {
@@ -43,6 +44,9 @@ public final class GareoContext {
     public void setUtilisateur(Utilisateur utilisateur) { this.utilisateur = utilisateur; }
     public boolean estConnecte() { return utilisateur != null; }
 
+    /** Vrai si personne n'est connecté (visiteur sans compte). */
+    public boolean estInvite() { return utilisateur == null; }
+
     public Recherche getRecherche() { return recherche; }
     public void setRecherche(Recherche recherche) { this.recherche = recherche; }
 
@@ -54,18 +58,13 @@ public final class GareoContext {
     public String getVehiculeParDefaut() { return vehiculeParDefaut; }
     public void setVehiculeParDefaut(String immatriculation) { this.vehiculeParDefaut = immatriculation; }
 
+    /** Écran à rouvrir après la connexion (ex : la place qu'on voulait réserver), ou null. */
+    public Screen getEcranApresConnexion() { return ecranApresConnexion; }
+    public void setEcranApresConnexion(Screen ecran) { this.ecranApresConnexion = ecran; }
+
     /** Onglet à ouvrir sur l'écran de connexion : true = « Créer un compte ». */
     public boolean isInscriptionDemandee() { return inscriptionDemandee; }
     public void setInscriptionDemandee(boolean inscription) { this.inscriptionDemandee = inscription; }
-
-    /** Écran à rouvrir après la connexion (ex : la place qu'on voulait réserver). */
-    public void setApresConnexion(Screen ecran) { this.apresConnexion = ecran; }
-
-    public Screen consommerApresConnexion(Screen parDefaut) {
-        Screen e = apresConnexion == null ? parDefaut : apresConnexion;
-        apresConnexion = null;
-        return e;
-    }
 
     /** Relit le compte depuis l'API (rôle à jour). */
     public void rafraichirUtilisateur() {
@@ -83,7 +82,7 @@ public final class GareoContext {
         api.deconnexion();
         utilisateur = null;
         vehiculeParDefaut = null;
-        apresConnexion = null;
+        ecranApresConnexion = null;
     }
 
     /** « Malek Zouch » -> « MZ ». */

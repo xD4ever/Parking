@@ -74,7 +74,7 @@ public class ReservationsView extends JPanel implements Router.Rafraichissable {
                     "Tes réservations, leurs paiements et leurs reçus sont rattachés à ton compte.",
                     new Bouton("Se connecter", Bouton.Style.NOIR).marges(11, 20).action(() -> {
                         GareoContext.getInstance().setInscriptionDemandee(false);
-                        GareoContext.getInstance().setApresConnexion(Screen.RESERVATIONS);
+                        GareoContext.getInstance().setEcranApresConnexion(Screen.RESERVATIONS);
                         navigate.accept(Screen.AUTH);
                     })));
             afficher(p);

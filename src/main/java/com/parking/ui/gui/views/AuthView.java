@@ -21,15 +21,16 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
     private final JPanel droite = new JPanel(new GridBagLayout());
     private final JLabel titrePhoto = new JLabel();
     private final JLabel textePhoto = new JLabel();
+    private final Ligne haut = new Ligne(14);
 
     public AuthView(Consumer<Screen> navigate) {
         this.navigate = navigate;
         setLayout(new GridLayout(1, 2));
 
-        // ----- Partie gauche : photo, logo et accroche -----
-        JComponent logo = GareoMainFrame.logo(Color.WHITE, () -> navigate.accept(Screen.HOME));
-        logo.setBorder(new EmptyBorder(36, 45, 0, 0));
-        photo.add(logo, BorderLayout.NORTH);
+        // ----- Partie gauche : photo, (bouton retour), logo et accroche -----
+        haut.setBorder(new EmptyBorder(36, 45, 0, 0));
+        setRetour(null);
+        photo.add(haut, BorderLayout.NORTH);
         titrePhoto.setFont(UITheme.titre(54, false));
         titrePhoto.setForeground(Color.WHITE);
         textePhoto.setFont(UITheme.texte(17, false));
@@ -46,6 +47,17 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         droite.setBackground(UITheme.FOND);
         add(droite);
         afficherConnexion();
+    }
+
+    /** Place le bouton retour (fourni par la fenêtre) avant le logo ; null = pas de bouton. */
+    public void setRetour(JComponent bouton) {
+        haut.removeAll();
+        if (bouton != null) {
+            haut.ajouter(bouton);
+        }
+        haut.ajouter(GareoMainFrame.logo(Color.WHITE, () -> navigate.accept(Screen.HOME)));
+        haut.revalidate();
+        haut.repaint();
     }
 
     @Override
@@ -88,8 +100,7 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         motDePasse.addActionListener(e -> connecter.doClick());
         f.ajouter(connecter);
         f.espace(18);
-        f.ajouterCentre(UITheme.lien("Continuer sans compte", 15, UITheme.TEXTE,
-                () -> navigate.accept(GareoContext.getInstance().consommerApresConnexion(Screen.HOME))));
+        f.ajouterCentre(UITheme.lien("Continuer sans compte", 15, UITheme.TEXTE, this::continuerSansCompte));
         afficherFormulaire(f, 490);
     }
 
@@ -97,10 +108,25 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         try {
             Utilisateur u = GareoContext.getInstance().getApi().connexion(email, motDePasse);
             GareoContext.getInstance().setUtilisateur(u);
-            navigate.accept(GareoContext.getInstance().consommerApresConnexion("ADMIN".equals(u.getRole()) ? Screen.ADMIN : Screen.HOME));
+            allerApresConnexion("ADMIN".equals(u.getRole()) ? Screen.ADMIN : Screen.HOME);
         } catch (ApiClient.ErreurApi ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Connexion impossible", JOptionPane.WARNING_MESSAGE);
         }
+    }
+
+    /** Après connexion : retour sur l'écran que l'invité voulait ouvrir, sinon parDefaut. */
+    private void allerApresConnexion(Screen parDefaut) {
+        Screen cible = GareoContext.getInstance().getEcranApresConnexion();
+        GareoContext.getInstance().setEcranApresConnexion(null);
+        navigate.accept(cible != null ? cible : parDefaut);
+    }
+
+    /** L'invité renonce : il retourne sur la page de la place s'il venait de là, sinon à l'accueil. */
+    private void continuerSansCompte() {
+        Screen cible = GareoContext.getInstance().getEcranApresConnexion();
+        GareoContext.getInstance().setEcranApresConnexion(null);
+        boolean accessibleSansCompte = cible != null && !cible.compteRequis();
+        navigate.accept(accessibleSansCompte ? cible : Screen.HOME);
     }
 
     // ---------- Inscription ----------
@@ -170,8 +196,8 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
                 Utilisateur u = GareoContext.getInstance().getApi().inscription(prenom.getText().trim(), nom.getText().trim(),
                         email.getText().trim(), telephone.getText().trim(), motDePasse.valeur());
                 GareoContext.getInstance().setUtilisateur(u);
-                // nouveau compte : il faut un véhicule pour réserver, sauf si l'on venait publier une place
-                navigate.accept(GareoContext.getInstance().consommerApresConnexion(Screen.PROFILE));
+                // nouveau compte : il faut un véhicule pour réserver, d'où le profil par défaut
+                allerApresConnexion(Screen.PROFILE);
             } catch (ApiClient.ErreurApi ex) {
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Inscription impossible", JOptionPane.WARNING_MESSAGE);
             }

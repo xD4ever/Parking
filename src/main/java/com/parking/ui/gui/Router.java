@@ -1,32 +1,40 @@
 package com.parking.ui.gui;
 
-/** Liste des écrans, avec pour chacun le type d'en-tête et l'onglet de navigation actif. */
+/** Liste des écrans, avec pour chacun le type d'en-tête, l'onglet de navigation actif et un titre. */
 public final class Router {
 
     /** En-tête affiché au-dessus de l'écran. */
     public enum Entete { STANDARD, AUCUN, PRO, ADMIN }
 
     public enum Screen {
-        HOME(Entete.STANDARD, "Accueil"),               // maquette p.1
-        AUTH(Entete.AUCUN, null),                       // p.2 et 3
-        PROFILE(Entete.STANDARD, null),                 // p.4 profil et véhicules
-        SEARCH(Entete.STANDARD, "Accueil"),             // p.5 résultats
-        DETAIL(Entete.STANDARD, "Accueil"),             // p.6 détail + paiement
-        RESERVATIONS(Entete.STANDARD, "Mes réservations"), // p.7
-        LIVE(Entete.STANDARD, "Mes réservations"),      // p.8 suivi en direct
-        ADD_PLACE(Entete.STANDARD, "Ajouter un parking"), // p.9 à 12
-        LOUEUR(Entete.STANDARD, null),                  // p.13 espace loueur
-        PRO(Entete.PRO, "Accueil"),                     // p.14 espace pro
-        EVENTS(Entete.PRO, "Événements"),               // p.15 soir de match
-        ADMIN(Entete.ADMIN, "Places à vérifier"),       // p.16
-        FUTURE(Entete.STANDARD, "Accueil");             // p.17 vision future
+        HOME(Entete.STANDARD, "Accueil", "Accueil"),                         // maquette p.1
+        AUTH(Entete.AUCUN, null, "Connexion"),                               // p.2 et 3
+        PROFILE(Entete.STANDARD, null, "Profil et véhicules"),               // p.4
+        SEARCH(Entete.STANDARD, "Accueil", "Résultats"),                     // p.5
+        DETAIL(Entete.STANDARD, "Accueil", "Détail de la place"),            // p.6
+        RESERVATIONS(Entete.STANDARD, "Mes réservations", "Mes réservations"), // p.7
+        LIVE(Entete.STANDARD, "Mes réservations", "Suivi en direct"),        // p.8
+        ADD_PLACE(Entete.STANDARD, "Ajouter un parking", "Louer ma place"),  // p.9 à 12
+        LOUEUR(Entete.STANDARD, null, "Espace loueur"),                      // p.13
+        PRO(Entete.PRO, "Accueil", "Espace pro"),                            // p.14
+        EVENTS(Entete.PRO, "Événements", "Soir de match"),                   // p.15
+        ADMIN(Entete.ADMIN, "Places à vérifier", "Places à vérifier"),       // p.16
+        FUTURE(Entete.STANDARD, "Accueil", "Choix de l'étage");              // p.17
 
         public final Entete entete;
         public final String ongletActif;
+        /** Nom de l'écran, affiché par le bouton retour (« ‹ Mes réservations »). */
+        public final String titre;
 
-        Screen(Entete entete, String ongletActif) {
+        Screen(Entete entete, String ongletActif, String titre) {
             this.entete = entete;
             this.ongletActif = ongletActif;
+            this.titre = titre;
+        }
+
+        /** Écrans réservés aux utilisateurs connectés : un invité voit à la place une invitation à se connecter. */
+        public boolean compteRequis() {
+            return this == PROFILE || this == RESERVATIONS || this == LIVE || this == LOUEUR || this == ADMIN;
         }
 
         /** Écrans à fond noir. */

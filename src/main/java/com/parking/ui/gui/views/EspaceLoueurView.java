@@ -62,7 +62,7 @@ public class EspaceLoueurView extends JPanel implements Router.Rafraichissable {
                     "Tes places, leurs créneaux et tes revenus sont rattachés à ton compte.",
                     new Bouton("Se connecter", Bouton.Style.NOIR).marges(11, 20).action(() -> {
                         GareoContext.getInstance().setInscriptionDemandee(false);
-                        GareoContext.getInstance().setApresConnexion(Screen.LOUEUR);
+                        GareoContext.getInstance().setEcranApresConnexion(Screen.LOUEUR);
                         navigate.accept(Screen.AUTH);
                     })));
             return p;
