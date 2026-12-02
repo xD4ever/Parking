@@ -82,7 +82,7 @@ public class Application {
         new PlaceControleur(rechercheService).enregistrer(app, PREFIXE);
         new ReservationControleur(reservationService, securite).enregistrer(app, PREFIXE);
         new LoueurControleur(new LoueurService(), securite).enregistrer(app, PREFIXE);
-        new AdminControleur(new AdminService(), securite).enregistrer(app, PREFIXE);
+        new AdminControleur(new AdminService(), reservationService, securite).enregistrer(app, PREFIXE);
 
         // 6. Format d'erreur unique { code, message, details }
         app.exception(ErreurMetier.class, (e, ctx) ->

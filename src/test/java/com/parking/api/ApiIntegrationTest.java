@@ -277,6 +277,42 @@ class ApiIntegrationTest {
         assertEquals(409, appel("POST", "/reservations/" + idRes + "/annulation", c, null).statut);
     }
 
+    @Test
+    void adminVoitEtAnnuleLesReservations() throws Exception {
+        String loueur = nouveauCompte("LOUEUR");
+        int place = placeValidee(loueur, "STANDARD", 300, 18.0);
+        String c = nouveauCompte("CONDUCTEUR");
+        String email = appel("GET", "/moi", c, null).json.get("email").asText();
+        int idRes = reserver(c, place, vehicule(c, "THERMIQUE"), demainA(9), 2).json.get("id").asInt();
+        appel("POST", "/reservations/" + idRes + "/paiement", c, Map.of("modePaiement", "PAYPAL"));
+
+        // Réservé aux administrateurs
+        assertEquals(403, appel("GET", "/admin/reservations", c, null).statut);
+        assertEquals(403, appel("POST", "/admin/reservations/" + idRes + "/annulation", c, null).statut);
+
+        // Liste filtrée par statut, avec le conducteur
+        Reponse liste = appel("GET", "/admin/reservations?statut=CONFIRMEE&taille=100", jetonAdmin, null);
+        assertEquals(200, liste.statut);
+        JsonNode trouvee = null;
+        for (JsonNode r : liste.json.get("elements")) {
+            assertEquals("CONFIRMEE", r.get("statut").asText());
+            if (r.get("id").asInt() == idRes) {
+                trouvee = r;
+            }
+        }
+        assertNotNull(trouvee, "La réservation doit apparaître dans la liste de l'administrateur");
+        assertEquals(email, trouvee.at("/conducteur/email").asText());
+        assertEquals(400, appel("GET", "/admin/reservations?statut=INCONNU", jetonAdmin, null).statut);
+
+        // Annulation par l'admin : remboursement du loueur, puis plus annulable
+        Reponse annul = appel("POST", "/admin/reservations/" + idRes + "/annulation", jetonAdmin, null);
+        assertEquals(200, annul.statut);
+        assertEquals("ANNULEE", annul.json.get("statut").asText());
+        assertEquals(0, appel("GET", "/loueur/revenus", loueur, null).json.get("totalCentimes").asLong());
+        assertEquals(409, appel("POST", "/admin/reservations/" + idRes + "/annulation", jetonAdmin, null).statut);
+        assertEquals(404, appel("POST", "/admin/reservations/999999/annulation", jetonAdmin, null).statut);
+    }
+
     /** 10 conducteurs réservent la même place au même moment : un seul doit réussir. */
     @Test
     void concurrenceUnSeulGagnant() throws Exception {

@@ -579,6 +579,56 @@ paths:
         '403': { $ref: '#/components/responses/Interdit' }
         '404': { $ref: '#/components/responses/Introuvable' }
         '422': { $ref: '#/components/responses/RegleMetier' }
+  /admin/reservations:
+    get:
+      tags: [Administrateur]
+      summary: Toutes les réservations de la plateforme (plus récentes d'abord), avec le conducteur
+      security: [ { bearer: [] } ]
+      parameters:
+        - { name: statut, in: query, schema: { $ref: '#/components/schemas/StatutReservation' } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Taille' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  elements:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/Reservation' }
+                        - type: object
+                          properties:
+                            conducteur:
+                              type: object
+                              properties:
+                                id: { type: integer }
+                                nom: { type: string }
+                                prenom: { type: string }
+                                email: { type: string }
+                  page: { type: integer }
+                  taille: { type: integer }
+                  total: { type: integer }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+  /admin/reservations/{id}/annulation:
+    post:
+      tags: [Administrateur]
+      summary: Annule une réservation pas encore commencée (remboursée si payée)
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: Réservation annulée }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+        '422': { $ref: '#/components/responses/RegleMetier' }
   /admin/statistiques:
     get:
       tags: [Administrateur]

@@ -123,4 +123,20 @@ public final class ReponsesDto {
                     PaiementDto.depuis(r.getPaiement()), expire, Conversion.versOffset(r.getMisAJourLe()));
         }
     }
+
+    /** Réservation vue par l'administrateur : la réservation et le conducteur qui l'a faite. */
+    public record ReservationAdminDto(int id, String statut, OffsetDateTime debut, OffsetDateTime fin, long dureeHeures,
+                                      long prixTotalCentimes, PlaceResumeDto place, VehiculeDto vehicule,
+                                      PaiementDto paiement, ConducteurDto conducteur) {
+        public static ReservationAdminDto depuis(Reservation r, int minutesAttente) {
+            ReservationDto d = ReservationDto.depuis(r, minutesAttente);
+            Utilisateur c = r.getConducteur();
+            return new ReservationAdminDto(d.id(), d.statut(), d.debut(), d.fin(), d.dureeHeures(), d.prixTotalCentimes(),
+                    d.place(), d.vehicule(), d.paiement(),
+                    new ConducteurDto(c.getIdUtilisateur(), c.getNom(), c.getPrenom(), c.getEmail()));
+        }
+    }
+
+    public record ConducteurDto(int id, String nom, String prenom, String email) {
+    }
 }

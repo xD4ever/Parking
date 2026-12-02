@@ -163,22 +163,45 @@ public class ReservationService {
 
     /** Annulation par le conducteur, possible tant que le créneau n'a pas commencé. Remboursement si payée. */
     public Reservation annuler(Utilisateur conducteur, int idReservation) {
+        return ConnexionBD.enTransaction(conn -> annulerVerrouillee(conn, reservationAMoi(conn, conducteur, idReservation, true)));
+    }
+
+    /** Annulation par un administrateur (n'importe quelle réservation), mêmes règles que pour le conducteur. */
+    public Reservation annulerParAdmin(int idReservation) {
         return ConnexionBD.enTransaction(conn -> {
-            Reservation r = reservationAMoi(conn, conducteur, idReservation, true);
-            if (!r.getStatut().estActive()) {
-                throw ErreurMetier.conflit("ANNULATION_IMPOSSIBLE",
-                        "Cette réservation est déjà " + r.getStatut(), Map.of("statut", r.getStatut().name()));
+            Reservation r = reservationDAO.verrouiller(conn, idReservation);
+            if (r == null) {
+                throw ErreurMetier.introuvable("RESERVATION_INTROUVABLE", "Réservation introuvable");
             }
-            if (!r.getDateDebut().isAfter(Conversion.maintenant())) {
-                throw ErreurMetier.regle("ANNULATION_IMPOSSIBLE", "Le créneau a déjà commencé");
-            }
-            if (r.getStatut() == StatutReservation.CONFIRMEE && r.getPaiement() != null) {
-                r.getPaiement().rembourser();
-                utilisateurDAO.ajouterRevenus(conn, r.getPlace().getLoueur().getIdUtilisateur(), -r.getPrixTotal());
-            }
-            reservationDAO.changerStatut(conn, idReservation, StatutReservation.ANNULEE);
-            return reservationDAO.trouverParId(conn, idReservation);
+            return annulerVerrouillee(conn, r);
         });
+    }
+
+    /** Toutes les réservations de la plateforme (administration), statuts mis à jour avant la lecture. */
+    public Page<Reservation> toutesLesReservations(StatutReservation statut, int page, int taille) {
+        return ConnexionBD.avec(conn -> {
+            reservationDAO.expirerAttentes(conn, minutesAttente);
+            reservationDAO.marquerTerminees(conn);
+            List<Reservation> elements = reservationDAO.lister(conn, statut, taille, (page - 1) * taille);
+            return new Page<>(elements, page, taille, reservationDAO.compter(conn, statut));
+        });
+    }
+
+    private Reservation annulerVerrouillee(Connection conn, Reservation r) throws SQLException {
+        int idReservation = r.getIdReservation();
+        if (!r.getStatut().estActive()) {
+            throw ErreurMetier.conflit("ANNULATION_IMPOSSIBLE",
+                    "Cette réservation est déjà " + r.getStatut(), Map.of("statut", r.getStatut().name()));
+        }
+        if (!r.getDateDebut().isAfter(Conversion.maintenant())) {
+            throw ErreurMetier.regle("ANNULATION_IMPOSSIBLE", "Le créneau a déjà commencé");
+        }
+        if (r.getStatut() == StatutReservation.CONFIRMEE && r.getPaiement() != null) {
+            r.getPaiement().rembourser();
+            utilisateurDAO.ajouterRevenus(conn, r.getPlace().getLoueur().getIdUtilisateur(), -r.getPrixTotal());
+        }
+        reservationDAO.changerStatut(conn, idReservation, StatutReservation.ANNULEE);
+        return reservationDAO.trouverParId(conn, idReservation);
     }
 
     public Reservation trouver(Utilisateur conducteur, int idReservation) {

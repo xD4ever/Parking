@@ -16,6 +16,7 @@ public class Ligne extends JPanel {
     private final int ecart;
     private final Map<Component, Double> poids = new HashMap<>();
     private boolean remplirHauteur = false;
+    private boolean enHaut = false;
 
     public Ligne(int ecart) {
         this.ecart = ecart;
@@ -48,6 +49,15 @@ public class Ligne extends JPanel {
     /** Tous les éléments prennent la hauteur de la ligne (cartes côte à côte de même hauteur). */
     public Ligne remplirHauteur() {
         this.remplirHauteur = true;
+        return this;
+    }
+
+    /**
+     * Éléments alignés en haut au lieu d'être centrés verticalement : pour une ligne de champs de formulaire,
+     * dont certains réservent une ligne de message d'erreur en dessous (les saisies restent alignées).
+     */
+    public Ligne alignerEnHaut() {
+        this.enHaut = true;
         return this;
     }
 
@@ -86,7 +96,7 @@ public class Ligne extends JPanel {
             int x = in.left;
             for (int i = 0; i < cs.length; i++) {
                 int h = remplirHauteur ? hauteur : Math.min(hauteur, Pile.taillePour(cs[i], l[i]).height);
-                cs[i].setBounds(x, in.top + (hauteur - h) / 2, l[i], h);
+                cs[i].setBounds(x, in.top + (enHaut ? 0 : (hauteur - h) / 2), l[i], h);
                 x += l[i] + ecart;
             }
         }

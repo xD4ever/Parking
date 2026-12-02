@@ -97,9 +97,14 @@ public class InviteView extends JPanel {
                         "Enregistre tes véhicules pour ne voir que les places compatibles et réserver en un clic."};
             case LOUEUR:
                 return new String[]{"Ton espace", "loueur.",
-                        "Suis tes revenus, tes places et leurs réservations. Tu peux aussi ajouter une place sans compte : "
-                                + "on te demandera de te connecter au moment de l'envoyer."};
+                        "Suis tes revenus, tes places et leurs réservations."};
+            case ADD_PLACE:
+                return new String[]{"Loue ta place,", "gagne de l'argent.",
+                        "Crée ton compte ou connecte-toi pour publier ta place : fixe ton tarif et tes créneaux, "
+                                + "un administrateur la vérifie avant sa mise en ligne."};
             case ADMIN:
+            case ADMIN_USERS:
+            case ADMIN_RESERVATIONS:
                 return new String[]{"Espace", "administrateur.",
                         "Cet espace est réservé à l'équipe Garéo. Connecte-toi avec un compte administrateur."};
             case LIVE:
@@ -116,8 +121,11 @@ public class InviteView extends JPanel {
             case PROFILE:
                 return Icones.voiture(28, UITheme.LIME);
             case LOUEUR:
+            case ADD_PLACE:
                 return Icones.plusCercle(28, UITheme.LIME);
             case ADMIN:
+            case ADMIN_USERS:
+            case ADMIN_RESERVATIONS:
                 return Icones.cadenas(28, UITheme.LIME);
             default:
                 return Icones.calendrier(28, UITheme.LIME);

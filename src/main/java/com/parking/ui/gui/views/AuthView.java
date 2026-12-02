@@ -76,8 +76,10 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         titrePhoto.setText("<html>Content de<br><font color='#DCF247'><b>te revoir.</b></font></html>");
         textePhoto.setText("<html><div style='width:430px'>Retrouve tes réservations, tes véhicules et, si tu loues ta place, tes revenus.</div></html>");
 
-        Champ.Texte email = Champ.texte("nouveau@exemple.fr", UITheme.BLANC);
-        Champ.MotDePasse motDePasse = Champ.motDePasse(UITheme.BLANC);
+        Champ.Texte email = Champ.texte("nouveau@exemple.fr", UITheme.BLANC)
+                .obligatoire("Saisis ton adresse email")
+                .regle(Champ.EMAIL, "Adresse email invalide (ex : nom@exemple.fr)");
+        Champ.MotDePasse motDePasse = Champ.motDePasse(UITheme.BLANC).obligatoire("Saisis ton mot de passe");
         email.setPreferredSize(new Dimension(180, 58));
         motDePasse.setPreferredSize(new Dimension(180, 58));
 
@@ -96,7 +98,11 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
                 "La réinitialisation du mot de passe arrive bientôt.", "Mot de passe oublié", JOptionPane.INFORMATION_MESSAGE)));
         f.espace(20);
         Bouton connecter = new Bouton("Se connecter", Bouton.Style.NOIR).marges(18, 22).taille(17);
-        connecter.action(() -> seConnecter(email.getText().trim(), motDePasse.valeur()));
+        connecter.action(() -> {
+            if (Champ.verifierTous(email, motDePasse)) {
+                seConnecter(email.getText().trim(), motDePasse.valeur());
+            }
+        });
         motDePasse.addActionListener(e -> connecter.doClick());
         f.ajouter(connecter);
         f.espace(18);
@@ -136,12 +142,23 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         titrePhoto.setText("<html>Un seul compte,<br><font color='#DCF247'><b>deux usages.</b></font></html>");
         textePhoto.setText("<html><div style='width:430px'>Te garer en quelques clics et, si tu veux, louer ta place quand tu ne l'utilises pas.</div></html>");
 
-        Champ.Texte prenom = Champ.texte("Malek", UITheme.BLANC);
-        Champ.Texte nom = Champ.texte("Zouch", UITheme.BLANC);
-        Champ.Texte email = Champ.texte("malek@exemple.fr", UITheme.BLANC);
-        Champ.Texte telephone = Champ.texte("06 12 34 56 78", UITheme.BLANC);
-        Champ.MotDePasse motDePasse = Champ.motDePasse(UITheme.BLANC);
-        Champ.MotDePasse confirmation = Champ.motDePasse(UITheme.BLANC);
+        Champ.Texte prenom = Champ.texte("Malek", UITheme.BLANC)
+                .obligatoire("Saisis ton prénom")
+                .regle(Champ.NOM, "Lettres, espaces, tirets et apostrophes uniquement");
+        Champ.Texte nom = Champ.texte("Zouch", UITheme.BLANC)
+                .obligatoire("Saisis ton nom")
+                .regle(Champ.NOM, "Lettres, espaces, tirets et apostrophes uniquement");
+        Champ.Texte email = Champ.texte("malek@exemple.fr", UITheme.BLANC)
+                .obligatoire("Saisis ton adresse email")
+                .regle(Champ.EMAIL, "Adresse email invalide (ex : nom@exemple.fr)");
+        Champ.Texte telephone = Champ.texte("06 12 34 56 78", UITheme.BLANC)
+                .obligatoire("Saisis ton numéro de téléphone")
+                .regle(Champ.TELEPHONE, "Numéro invalide (ex : 06 12 34 56 78)");
+        Champ.MotDePasse motDePasse = Champ.motDePasse(UITheme.BLANC)
+                .obligatoire("Choisis un mot de passe")
+                .regle(Champ.auMoins(8), "Au moins 8 caractères");
+        Champ.MotDePasse confirmation = Champ.motDePasse(UITheme.BLANC)
+                .obligatoire("Confirme ton mot de passe");
         JLabel verification = new JLabel(" ");
         verification.setFont(UITheme.texte(14, true));
 
@@ -188,6 +205,9 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
         f.espace(14);
         Bouton creer = new Bouton("Créer mon compte", Bouton.Style.NOIR).marges(18, 22).taille(17);
         creer.action(() -> {
+            if (!Champ.verifierTous(prenom, nom, email, telephone, motDePasse, confirmation)) {
+                return;
+            }
             if (!motDePasse.valeur().equals(confirmation.valeur())) {
                 JOptionPane.showMessageDialog(this, "Les deux mots de passe sont différents.", "Inscription impossible", JOptionPane.WARNING_MESSAGE);
                 return;

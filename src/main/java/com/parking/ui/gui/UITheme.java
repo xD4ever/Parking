@@ -193,6 +193,11 @@ public final class UITheme {
         p.ajouter(libelle(libelle, obligatoire));
         p.espace(8);
         p.ajouter(saisie);
+        // message d'erreur sous le champ (place réservée pour que le formulaire ne saute pas)
+        if (saisie instanceof Champ.Verifiable v && v.aDesRegles()) {
+            p.espace(5);
+            p.ajouter(v.messageErreur());
+        }
         return p;
     }
 

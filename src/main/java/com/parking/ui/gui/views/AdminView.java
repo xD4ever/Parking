@@ -4,32 +4,48 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.parking.modele.utilisateur.Utilisateur;
 import com.parking.ui.gui.*;
 import com.parking.ui.gui.Router.Screen;
+import com.parking.util.Conversion;
 
 import javax.swing.*;
 import java.awt.*;
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Administration (maquette p.16) : places à vérifier et utilisateurs.
- * Données : GET /admin/statistiques, GET /admin/places?aValider=true, GET /admin/utilisateurs ;
- * actions : POST /admin/places/{id}/validation, DELETE /admin/utilisateurs/{id}.
+ * Administration (maquette p.16), un écran par onglet de l'en-tête :
+ * - places à vérifier : GET /admin/statistiques, GET /admin/places?aValider=true, POST /admin/places/{id}/validation ;
+ * - utilisateurs : GET /admin/utilisateurs, DELETE /admin/utilisateurs/{id} ;
+ * - réservations : GET /admin/reservations?statut=, POST /admin/reservations/{id}/annulation.
  */
 public class AdminView extends JPanel implements Router.Rafraichissable {
-    private final Consumer<Screen> navigate;
-    private final JPanel conteneur = new JPanel(new BorderLayout());
+    /** Onglet affiché par cette vue. */
+    public enum Section { PLACES, UTILISATEURS, RESERVATIONS }
 
-    public AdminView(Consumer<Screen> navigate) {
+    /** Filtres de l'onglet Réservations : libellé et statut envoyé à l'API (null = tous). */
+    private static final String[][] FILTRES = {
+            {"Toutes", null}, {"En attente", "EN_ATTENTE"}, {"Confirmées", "CONFIRMEE"},
+            {"Terminées", "TERMINEE"}, {"Annulées", "ANNULEE"}};
+
+    private final Consumer<Screen> navigate;
+    private final Section section;
+    private final JPanel conteneur = new JPanel(new BorderLayout());
+    private final JPanel zoneReservations = new JPanel(new BorderLayout());
+    private int filtre = 0;
+
+    public AdminView(Consumer<Screen> navigate, Section section) {
         this.navigate = navigate;
+        this.section = section;
         setLayout(new BorderLayout());
         conteneur.setOpaque(false);
+        zoneReservations.setOpaque(false);
         add(Page.defilante(conteneur, UITheme.FOND, 30, 48), BorderLayout.CENTER);
     }
 
     @Override
     public void rafraichir() {
         Pile p = new Pile();
-        p.ajouter(UITheme.titrePage("Places", "à vérifier"));
+        p.ajouter(titre());
         p.espace(20);
         Utilisateur u = GareoContext.getInstance().getUtilisateur();
         if (u == null || !"ADMIN".equals(u.getRole())) {
@@ -44,31 +60,46 @@ public class AdminView extends JPanel implements Router.Rafraichissable {
             return;
         }
         ApiClient api = GareoContext.getInstance().getApi();
-        JsonNode stats;
-        JsonNode places;
-        JsonNode utilisateurs;
         try {
-            stats = api.get("/admin/statistiques");
-            places = api.get("/admin/places?aValider=true&taille=100");
-            utilisateurs = api.get("/admin/utilisateurs?taille=100");
+            switch (section) {
+                case UTILISATEURS:
+                    p.ajouter(tableauUtilisateurs(api.get("/admin/utilisateurs?taille=100"), u.getIdUtilisateur()));
+                    break;
+                case RESERVATIONS:
+                    p.ajouter(filtresReservations());
+                    p.espace(16);
+                    p.ajouter(zoneReservations);
+                    chargerReservations();
+                    break;
+                default:
+                    JsonNode stats = api.get("/admin/statistiques");
+                    JsonNode places = api.get("/admin/places?aValider=true&taille=100");
+                    p.ajouter(UITheme.grille(3, 14,
+                            chiffre("En attente", stats.path("placesEnAttente").asText("0"), true),
+                            chiffre("Places validées", stats.path("placesActives").asText("0"), false),
+                            chiffre("Utilisateurs", stats.path("utilisateurs").asText("0"), false)));
+                    p.espace(18);
+                    p.ajouter(tableauPlaces(places.path("elements")));
+            }
         } catch (ApiClient.ErreurApi e) {
+            p = new Pile();
+            p.ajouter(titre());
+            p.espace(20);
             p.ajouter(EtatVide.erreur("Impossible de charger l'administration", e.getMessage(),
                     new Bouton("Réessayer", Bouton.Style.NOIR).marges(11, 20).action(this::rafraichir)));
-            afficher(p);
-            return;
         }
-
-        p.ajouter(UITheme.grille(3, 14,
-                chiffre("En attente", stats.path("placesEnAttente").asText("0"), true),
-                chiffre("Places validées", stats.path("placesActives").asText("0"), false),
-                chiffre("Utilisateurs", stats.path("utilisateurs").asText("0"), false)));
-        p.espace(18);
-        p.ajouter(tableauPlaces(places.path("elements")));
-        p.espace(28);
-        p.ajouter(UITheme.titrePage("Utilisateurs", "", 32, UITheme.TEXTE));
-        p.espace(14);
-        p.ajouter(tableauUtilisateurs(utilisateurs, u.getIdUtilisateur()));
         afficher(p);
+    }
+
+    private JComponent titre() {
+        switch (section) {
+            case UTILISATEURS:
+                return UITheme.titrePage("Utilisateurs", "de la plateforme");
+            case RESERVATIONS:
+                return UITheme.titrePage("Toutes les", "réservations");
+            default:
+                return UITheme.titrePage("Places", "à vérifier");
+        }
     }
 
     private void afficher(JComponent contenu) {
@@ -157,6 +188,83 @@ public class AdminView extends JPanel implements Router.Rafraichissable {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Administration", JOptionPane.WARNING_MESSAGE);
         }
         rafraichir();
+    }
+
+    // ---------- Réservations ----------
+
+    private JComponent filtresReservations() {
+        Selecteur filtres = new Selecteur(Bouton.Style.NOIR, Bouton.Style.BLANC);
+        Ligne onglets = new Ligne(10);
+        for (String[] f : FILTRES) {
+            onglets.ajouter(filtres.ajouter(f[0]).marges(12, 20).taille(15.5f));
+        }
+        filtres.choisir(filtre);
+        filtres.auChangement(i -> {
+            filtre = i;
+            try {
+                chargerReservations();
+            } catch (ApiClient.ErreurApi e) {
+                JOptionPane.showMessageDialog(this, e.getMessage(), "Administration", JOptionPane.WARNING_MESSAGE);
+            }
+        });
+        return onglets;
+    }
+
+    /** Charge les réservations du filtre choisi et remplace le tableau. */
+    private void chargerReservations() {
+        String statut = FILTRES[filtre][1];
+        JsonNode page = GareoContext.getInstance().getApi()
+                .get("/admin/reservations?taille=100" + (statut == null ? "" : "&statut=" + statut));
+        Tableau t = new Tableau(new double[]{0.17, 0.2, 0.2, 0.12, 0.08, 0.11, 0.12}, true,
+                "Conducteur", "Place", "Créneau", "Véhicule", "Montant", "Statut", "");
+        LocalDateTime maintenant = Conversion.maintenant();
+        for (JsonNode r : page.path("elements")) {
+            JsonNode c = r.path("conducteur");
+            JsonNode pl = r.path("place");
+            LocalDateTime debut = ApiClient.date(r.path("debut"));
+            String statutResa = r.path("statut").asText();
+            JLabel conducteur = Tableau.cellule(c.path("prenom").asText() + " " + c.path("nom").asText(), true);
+            conducteur.setToolTipText(c.path("email").asText());
+            boolean annulable = ("EN_ATTENTE".equals(statutResa) || "CONFIRMEE".equals(statutResa))
+                    && debut != null && debut.isAfter(maintenant);
+            JComponent action = annulable
+                    ? UITheme.lien("Annuler", 15, UITheme.ROUGE, () -> annulerReservation(r))
+                    : new JLabel();
+            t.ajouterLigne(conducteur,
+                    Tableau.cellule(pl.path("parkingNom").asText() + " · " + pl.path("numero").asText(), false),
+                    Tableau.cellule(Formats.creneau(debut, ApiClient.date(r.path("fin"))), false),
+                    Tableau.cellule(r.path("vehicule").path("immatriculation").asText(), false),
+                    Tableau.cellule(Formats.euros(r.path("prixTotalCentimes").asLong()), false),
+                    Etiquette.statut(statutResa), action);
+        }
+        if (page.path("elements").isEmpty()) {
+            t.ajouterMessage("Aucune réservation dans cette catégorie.");
+        }
+        long total = page.path("total").asLong();
+        if (total > page.path("elements").size()) {
+            t.ajouterMessage("… et " + (total - page.path("elements").size()) + " réservations plus anciennes");
+        }
+        zoneReservations.removeAll();
+        zoneReservations.add(t);
+        zoneReservations.revalidate();
+        zoneReservations.repaint();
+    }
+
+    private void annulerReservation(JsonNode r) {
+        JsonNode c = r.path("conducteur");
+        String rembourse = "CONFIRMEE".equals(r.path("statut").asText()) ? " Le conducteur sera remboursé." : "";
+        int choix = JOptionPane.showConfirmDialog(this, "Annuler la réservation de " + c.path("prenom").asText() + " "
+                        + c.path("nom").asText() + " (" + r.path("place").path("parkingNom").asText() + ") ?" + rembourse,
+                "Annuler la réservation", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (choix != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            GareoContext.getInstance().getApi().post("/admin/reservations/" + r.path("id").asInt() + "/annulation", Map.of());
+            chargerReservations();
+        } catch (ApiClient.ErreurApi e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "Administration", JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private static JComponent chiffre(String libelle, String valeur, boolean sombre) {

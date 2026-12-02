@@ -42,12 +42,14 @@ public class LouerPlaceView extends JPanel implements Router.Rafraichissable {
     // Valeurs gardées d'une étape à l'autre
     private final Champ.Texte nomParking = Champ.texte("Résidence Les Tilleuls", UITheme.CHAMP);
     private final Champ.Texte adresse = Champ.texte("12 rue Lomprez, 59300 Valenciennes", UITheme.CHAMP);
-    private final Champ.Texte position = Champ.texte("50.3570, 3.5235", UITheme.CHAMP);
+    private final Champ.Texte position = Champ.texte("50.3570, 3.5235", UITheme.CHAMP)
+            .regle(t -> lirePosition() != null, "Format « latitude, longitude » (ex : 50.3570, 3.5235)");
     private final JComboBox<String> mesParkings = Champ.liste(UITheme.CHAMP);
     private final List<Integer> idsParkings = new ArrayList<>();
     private int choixParking = 1;   // 0 = un de mes parkings, 1 = nouveau parking
     private final Champ.Texte numero = Champ.texte("3", UITheme.CHAMP);
-    private final Champ.Texte tarif = Champ.texte("1,80", UITheme.CHAMP);
+    private final Champ.Texte tarif = Champ.texte("1,80", UITheme.CHAMP)
+            .regle(t -> lireTarifCentimes() != null, "Montant invalide (ex : 1,80)");
     private int typePlace = 0;      // index dans TYPES_PLACE
     private int choixAcces = 3;
     private int lieuCles = 0;
@@ -280,7 +282,8 @@ public class LouerPlaceView extends JPanel implements Router.Rafraichissable {
                 {"Chez un commerçant", "Point relais clés partenaire, ouvert 8 h – 20 h."}},
                 UITheme.LIME_PALE, new Color(0xF1F2EE), UITheme.NOIR, false, lieuCles, i -> lieuCles = i));
 
-        Champ.Texte hauteurMax = Champ.texte("1,90", UITheme.CHAMP);
+        Champ.Texte hauteurMax = Champ.texte("1,90", UITheme.CHAMP)
+                .regle(Champ.NOMBRE_POSITIF, "Hauteur invalide (ex : 1,90)");
         hauteur(hauteurMax);
         Ligne photos = new Ligne(10);
         photos.ajouter(new Photo("Entrée"));

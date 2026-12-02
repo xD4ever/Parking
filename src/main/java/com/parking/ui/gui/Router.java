@@ -19,6 +19,8 @@ public final class Router {
         PRO(Entete.PRO, "Accueil", "Espace pro"),                            // p.14
         EVENTS(Entete.PRO, "Événements", "Soir de match"),                   // p.15
         ADMIN(Entete.ADMIN, "Places à vérifier", "Places à vérifier"),       // p.16
+        ADMIN_USERS(Entete.ADMIN, "Utilisateurs", "Utilisateurs"),
+        ADMIN_RESERVATIONS(Entete.ADMIN, "Réservations", "Toutes les réservations"),
         FUTURE(Entete.STANDARD, "Accueil", "Choix de l'étage");              // p.17
 
         public final Entete entete;
@@ -34,7 +36,8 @@ public final class Router {
 
         /** Écrans réservés aux utilisateurs connectés : un invité voit à la place une invitation à se connecter. */
         public boolean compteRequis() {
-            return this == PROFILE || this == RESERVATIONS || this == LIVE || this == LOUEUR || this == ADMIN;
+            return this == PROFILE || this == RESERVATIONS || this == LIVE || this == LOUEUR || this == ADD_PLACE
+                    || entete == Entete.ADMIN;
         }
 
         /** Écrans à fond noir. */

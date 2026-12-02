@@ -29,8 +29,12 @@ public class OnboardingView extends JPanel {
 
     private final Consumer<Screen> navigate;
     private final Champ.Texte destination = Champ.texte("Ex : Gare de Valenciennes", UITheme.CHAMP);
-    private final Champ.Texte date = Champ.texte("jj/mm/aaaa", UITheme.CHAMP);
-    private final Champ.Texte heure = Champ.texte("hh:mm", UITheme.CHAMP);
+    private final Champ.Texte date = Champ.texte("jj/mm/aaaa", UITheme.CHAMP)
+            .obligatoire("Choisis une date")
+            .regle(Champ.DATE, "Format jj/mm/aaaa");
+    private final Champ.Texte heure = Champ.texte("hh:mm", UITheme.CHAMP)
+            .obligatoire("Choisis une heure")
+            .regle(Champ.HEURE, "Format hh:mm");
     private final JComboBox<String> duree = Champ.liste(UITheme.CHAMP, "1 h", "2 h", "3 h", "4 h", "6 h", "8 h", "12 h", "24 h");
     private final JComboBox<String> type = Champ.liste(UITheme.CHAMP, TYPES);
 
@@ -102,7 +106,7 @@ public class OnboardingView extends JPanel {
         type.setSelectedIndex(java.util.Arrays.asList(CODES_TYPES).indexOf("ELECTRIQUE"));
 
         // colonnes proportionnelles aux largeurs de la maquette
-        Ligne champs = new Ligne(8);
+        Ligne champs = new Ligne(8).alignerEnHaut(); // Date et Heure réservent une ligne d'erreur en dessous
         champs.ajouterEtire(UITheme.champ("Destination", true, destination), 2.4);
         champs.ajouterEtire(UITheme.champ("Date", true, date), 1.35);
         champs.ajouterEtire(UITheme.champ("Heure", true, heure), 1.0);
@@ -123,6 +127,9 @@ public class OnboardingView extends JPanel {
 
     /** Lit le formulaire, mémorise la recherche et affiche les résultats. */
     private void rechercher() {
+        if (!Champ.verifierTous(date, heure)) {
+            return;
+        }
         LocalDateTime debut;
         try {
             LocalDate jour = LocalDate.parse(date.getText().trim(), DateTimeFormatter.ofPattern("dd/MM/yyyy"));

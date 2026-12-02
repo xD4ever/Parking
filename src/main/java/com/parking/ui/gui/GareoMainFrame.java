@@ -52,7 +52,9 @@ public class GareoMainFrame extends JFrame {
         enregistrer(Screen.LOUEUR, new EspaceLoueurView(this::show));
         enregistrer(Screen.PRO, new ProSpaceView(this::show));
         enregistrer(Screen.EVENTS, new EvenementView(this::show));
-        enregistrer(Screen.ADMIN, new AdminView(this::show));
+        enregistrer(Screen.ADMIN, new AdminView(this::show, AdminView.Section.PLACES));
+        enregistrer(Screen.ADMIN_USERS, new AdminView(this::show, AdminView.Section.UTILISATEURS));
+        enregistrer(Screen.ADMIN_RESERVATIONS, new AdminView(this::show, AdminView.Section.RESERVATIONS));
         enregistrer(Screen.FUTURE, new VisionFutureView(this::show));
         contenu.add(invite, CARTE_INVITE);
 
@@ -199,8 +201,8 @@ public class GareoMainFrame extends JFrame {
             case ADMIN:
                 gauche.ajouter(new Etiquette("Administration", Etiquette.Style.LIME));
                 gauche.ajouter(onglet(null, "Places à vérifier", ecran, Screen.ADMIN));
-                gauche.ajouter(onglet(null, "Utilisateurs", ecran, Screen.ADMIN));
-                gauche.ajouter(onglet(null, "Réservations", ecran, Screen.ADMIN));
+                gauche.ajouter(onglet(null, "Utilisateurs", ecran, Screen.ADMIN_USERS));
+                gauche.ajouter(onglet(null, "Réservations", ecran, Screen.ADMIN_RESERVATIONS));
                 Bouton sortir = new Bouton("Se déconnecter", Bouton.Style.TEXTE).taille(15);
                 sortir.setForeground(new Color(0xDADAD5));
                 sortir.action(this::deconnecter);

@@ -24,11 +24,13 @@ public class ReservationDAO {
             "SELECT r.*, p.numero, p.type_place, p.tarif_horaire, p.id_loueur, p.id_parking, "
                     + "pk.nom AS pk_nom, pk.adresse AS pk_adresse, "
                     + "v.marque, v.modele, v.type_vehicule, "
+                    + "u.nom AS u_nom, u.prenom AS u_prenom, u.email AS u_email, "
                     + "pa.id_paiement, pa.montant, pa.date_paiement, pa.mode_paiement "
                     + "FROM RESERVATION r "
                     + "JOIN PLACE_PARKING p ON p.id_place = r.id_place "
                     + "JOIN PARKING pk ON pk.id_parking = p.id_parking "
                     + "JOIN VEHICULE v ON v.immatriculation = r.immatriculation "
+                    + "JOIN UTILISATEUR u ON u.id_utilisateur = r.id_utilisateur "
                     + "LEFT JOIN PAIEMENT pa ON pa.id_reservation = r.id_reservation ";
 
     public Reservation trouverParId(Connection conn, int id) throws SQLException {
@@ -76,6 +78,40 @@ public class ReservationDAO {
             }
         }
         return liste;
+    }
+
+    /** Toutes les réservations (administration), filtrées par statut si statut != null, plus récentes d'abord. */
+    public List<Reservation> lister(Connection conn, StatutReservation statut, int limite, int decalage) throws SQLException {
+        String sql = SELECT_RESERVATION
+                + "WHERE (CAST(? AS VARCHAR) IS NULL OR r.statut = ?) "
+                + "ORDER BY r.date_debut DESC, r.id_reservation DESC LIMIT ? OFFSET ?";
+        String s = statut == null ? null : statut.name();
+        List<Reservation> liste = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, s);
+            ps.setString(2, s);
+            ps.setInt(3, limite);
+            ps.setInt(4, decalage);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    liste.add(mapper(rs));
+                }
+            }
+        }
+        return liste;
+    }
+
+    public int compter(Connection conn, StatutReservation statut) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM RESERVATION WHERE (CAST(? AS VARCHAR) IS NULL OR statut = ?)";
+        String s = statut == null ? null : statut.name();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, s);
+            ps.setString(2, s);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
     }
 
     public int compterParUtilisateur(Connection conn, int idUtilisateur, StatutReservation statut) throws SQLException {
@@ -220,6 +256,9 @@ public class ReservationDAO {
     private Reservation mapper(ResultSet rs) throws SQLException {
         Utilisateur conducteur = new Utilisateur();
         conducteur.setIdUtilisateur(rs.getInt("id_utilisateur"));
+        conducteur.setNom(rs.getString("u_nom"));
+        conducteur.setPrenom(rs.getString("u_prenom"));
+        conducteur.setEmail(rs.getString("u_email"));
 
         Parking parking = new Parking(rs.getInt("id_parking"), rs.getString("pk_nom"), rs.getString("pk_adresse"), 0, 0);
         Loueur loueur = new Loueur();

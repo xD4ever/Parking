@@ -154,9 +154,11 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
 
     /** Formulaire « Ajouter un véhicule ». */
     private JComponent formulaireAjout() {
-        Champ.Texte immat = Champ.texte("FR-901-TX", UITheme.CHAMP);
-        Champ.Texte marque = Champ.texte("Renault", UITheme.CHAMP);
-        Champ.Texte modele = Champ.texte("Master", UITheme.CHAMP);
+        Champ.Texte immat = Champ.texte("FR-901-TX", UITheme.CHAMP)
+                .obligatoire("Saisis l'immatriculation")
+                .regle(Champ.IMMATRICULATION, "Immatriculation invalide (ex : AB-123-CD)");
+        Champ.Texte marque = Champ.texte("Renault", UITheme.CHAMP).obligatoire("Saisis la marque");
+        Champ.Texte modele = Champ.texte("Master", UITheme.CHAMP).obligatoire("Saisis le modèle");
         for (Champ.Texte c : new Champ.Texte[]{immat, marque, modele}) {
             c.setPreferredSize(new Dimension(100, 56));
         }
@@ -184,7 +186,11 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
                 + "camion → places camion uniquement.", 15, UITheme.TEXTE_DOUX, 900));
         p.espace(14);
         Bouton enregistrer = new Bouton("Enregistrer le véhicule", Bouton.Style.NOIR).marges(16, 26).taille(16.5f);
-        enregistrer.action(() -> enregistrer(immat.getText(), marque.getText(), modele.getText(), TYPES[type.getChoix()]));
+        enregistrer.action(() -> {
+            if (Champ.verifierTous(immat, marque, modele)) {
+                enregistrer(immat.getText(), marque.getText(), modele.getText(), TYPES[type.getChoix()]);
+            }
+        });
         p.ajouterDroite(enregistrer);
 
         Carte c = new Carte(UITheme.BLANC).marge(24, 22);
