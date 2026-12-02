@@ -79,7 +79,7 @@ Au choix :
 
 - **Docker** (base `parking_db`, utilisateur `parking_user`, mot de passe `parking_password`) :
   ```powershell
-  docker compose -f src/docker-compose.yml up -d
+  docker compose -f src/docker-compose.yml up -d postgres
   ```
   Le conteneur publie le port 5432 : si un PostgreSQL local tourne déjà sur ce port, arrêter l'un des deux.
 
@@ -114,6 +114,24 @@ Si la base est injoignable, une fenêtre « API indisponible » affiche la cause
 | *(aucune)* | API + interface dans le même processus |
 | `--api` | API REST seule |
 | `--gui` | Interface seule ; l'API doit déjà tourner (adresse via `API_URL`) |
+
+### Avec Docker (base + API en conteneurs)
+
+Le [`Dockerfile`](Dockerfile) construit l'API (compilation Maven, puis image JRE 17 qui lance `--api`) ;
+[`src/docker-compose.yml`](src/docker-compose.yml) démarre PostgreSQL et l'API ensemble.
+L'interface Swing, elle, se lance sur le PC.
+
+```powershell
+Copy-Item src/.env.example src/.env       # puis remplir JWT_SECRET, ADMIN_EMAIL, ADMIN_MOT_DE_PASSE
+docker compose -f src/docker-compose.yml up -d --build
+mvn exec:java "-Dexec.args=--gui"         # ou Main avec l'argument --gui dans IntelliJ
+```
+
+- L'API répond sur http://localhost:7070/api/v1 (contrôle de santé : `GET /api/v1/sante`).
+- `src/.env` est ignoré par git ; sans `ADMIN_EMAIL` / `ADMIN_MOT_DE_PASSE`, aucun administrateur n'est créé.
+- Si un PostgreSQL local occupe déjà le port 5432, mettre `POSTGRES_PORT=5433` dans `src/.env`
+  (l'API du conteneur joint la base par le réseau interne, elle n'utilise pas ce port).
+- Logs : `docker compose -f src/docker-compose.yml logs -f api` ; arrêt : `... down` (ajouter `-v` pour effacer la base).
 
 ### Données de démonstration
 

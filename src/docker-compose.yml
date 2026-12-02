@@ -1,3 +1,12 @@
+# Base PostgreSQL + API REST Garéo.
+#
+#   Base seule (l'application est lancée depuis IntelliJ) :
+#     docker compose -f src/docker-compose.yml up -d postgres
+#   Base + API (l'interface se lance ensuite sur le PC avec « --gui ») :
+#     docker compose -f src/docker-compose.yml up -d --build
+#
+# Secrets et réglages : copier src/.env.example en src/.env (jamais commité) et le compléter.
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -9,8 +18,10 @@ services:
       POSTGRES_USER: parking_user
       POSTGRES_PASSWORD: parking_password
 
+    # Port publié sur le PC (pour IntelliJ / psql). Si un PostgreSQL local occupe déjà 5432,
+    # mettre POSTGRES_PORT=5433 dans src/.env : l'API du conteneur n'en dépend pas.
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -21,6 +32,33 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: gareo-api
+    container_name: parking_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      # La base est jointe par le nom du service, sur le réseau interne de compose
+      DB_URL: jdbc:postgresql://postgres:5432/parking_db
+      DB_USER: parking_user
+      DB_PASSWORD: parking_password
+      # Sans JWT_SECRET, un secret aléatoire est utilisé : les sessions sont perdues à chaque redémarrage
+      JWT_SECRET: ${JWT_SECRET:-}
+      # Sans ces deux variables, aucun administrateur n'est créé
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_MOT_DE_PASSE: ${ADMIN_MOT_DE_PASSE:-}
+      BANQUE_MODE: ${BANQUE_MODE:-ACCEPTER}
+      DEMO_DONNEES: ${DEMO_DONNEES:-true}
+
+    ports:
+      - "${API_PORT:-7070}:7070"
 
 volumes:
   postgres_data:
