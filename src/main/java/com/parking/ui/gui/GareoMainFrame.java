@@ -40,6 +40,7 @@ public class GareoMainFrame extends JFrame {
         setMinimumSize(new Dimension(1100, 700));
         setSize(1440, 900);
         setLocationRelativeTo(null);
+        setIconImages(java.util.List.of(icone(16), icone(32), icone(48), icone(64), icone(128)));
 
         enregistrer(Screen.HOME, new OnboardingView(this::show));
         enregistrer(Screen.AUTH, new AuthView(this::show));
@@ -267,6 +268,20 @@ public class GareoMainFrame extends JFrame {
             }
         });
         return l;
+    }
+
+    /** Icône de la fenêtre et de la barre des tâches : le carré lime du logo (même dessin que packaging/gareo.ico). */
+    private static Image icone(int taille) {
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(taille, taille, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = UITheme.lisse(image.getGraphics());
+        g.setColor(UITheme.LIME);
+        g.fillRoundRect(0, 0, taille, taille, taille * 12 / 20, taille * 12 / 20);
+        g.setColor(UITheme.NOIR);
+        g.setFont(UITheme.texte(taille * 0.62f, true));
+        FontMetrics fm = g.getFontMetrics();
+        g.drawString("P", (taille - fm.stringWidth("P")) / 2f, (taille + fm.getAscent() - fm.getDescent()) / 2f);
+        g.dispose();
+        return image;
     }
 
     /** Logo « P Garéo ». */

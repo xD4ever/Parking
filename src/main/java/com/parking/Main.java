@@ -49,10 +49,11 @@ public class Main {
         }
 
         String erreur = erreurDemarrage;
+        boolean clientSeul = mode.equals("--gui");
         SwingUtilities.invokeLater(() -> {
             GareoMainFrame app = new GareoMainFrame();
             app.setVisible(true);
-            verifierApi(app, erreur);
+            verifierApi(app, erreur, clientSeul);
         });
     }
 
@@ -60,11 +61,19 @@ public class Main {
      * Si l'API ne répond pas, explique pourquoi dès l'ouverture (sinon chaque écran afficherait « serveur injoignable »).
      * Si l'API n'a pas pu démarrer ici mais qu'une autre instance répond déjà sur le même port, tout va bien.
      */
-    private static void verifierApi(JFrame fenetre, String erreurDemarrage) {
+    private static void verifierApi(JFrame fenetre, String erreurDemarrage, boolean clientSeul) {
         ApiClient api = GareoContext.getInstance().getApi();
         try {
             api.get("/sante");
         } catch (ApiClient.ErreurApi e) {
+            if (clientSeul) {
+                // Gareo.exe : l'utilisateur n'a rien à configurer, le serveur est distant
+                JOptionPane.showMessageDialog(fenetre, "Impossible de joindre le serveur Garéo.\n\n"
+                                + "Vérifie ta connexion Internet, puis réessaie. Si le problème continue, "
+                                + "le service est peut-être en maintenance.\n\n(" + api.getUrlBase() + ")",
+                        "Serveur injoignable", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
             String message = "L'interface ne peut pas joindre l'API (" + api.getUrlBase() + ").\n\n"
                     + (erreurDemarrage != null ? "Démarrage de l'API impossible :\n" + erreurDemarrage + "\n\n" : "")
                     + "Vérifie les variables d'environnement de la configuration d'exécution (voir le README) :\n"

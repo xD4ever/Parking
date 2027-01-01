@@ -17,13 +17,21 @@ public final class RequetesDto {
     public record Inscription(String nom, String prenom, String email, String telephone, String motDePasse, String role) {
     }
 
+    public record SuppressionCompte(String motDePasse) {
+    }
+
     public record Connexion(String email, String motDePasse) {
     }
 
     public record NouveauVehicule(String immatriculation, String marque, String modele, TypeVehicule typeVehicule) {
     }
 
-    public record NouvelleReservation(Integer placeId, String immatriculation, OffsetDateTime debut, Integer dureeHeures) {
+    /**
+     * placeId (place choisie) OU parkingId (place attribuée par le serveur). choixPlace = true : le conducteur a
+     * choisi sa place sur le plan du parking, le supplément est ajouté au prix (avec placeId).
+     */
+    public record NouvelleReservation(Integer placeId, Integer parkingId, String immatriculation, OffsetDateTime debut,
+                                      Integer dureeHeures, Boolean choixPlace) {
     }
 
     public record Paiement(String modePaiement) {

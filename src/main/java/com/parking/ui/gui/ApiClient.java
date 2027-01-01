@@ -141,7 +141,7 @@ public class ApiClient {
             }
             return json;
         } catch (IOException e) {
-            throw new ErreurApi(0, "SERVEUR_INJOIGNABLE", "Le serveur ne répond pas (" + urlBase + "). L'API est-elle démarrée ?");
+            throw new ErreurApi(0, "SERVEUR_INJOIGNABLE", "Le serveur Garéo ne répond pas. Vérifie ta connexion Internet et réessaie.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ErreurApi(0, "INTERROMPU", "Requête interrompue");

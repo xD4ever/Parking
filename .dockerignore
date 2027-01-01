@@ -1,0 +1,14 @@
+# Seuls pom.xml et src/ sont nécessaires pour construire l'image
+.git
+.idea
+target
+*.iml
+**/*.pdf
+Parking.lo*
+src/.env
+src/.env.example
+src/docker-compose.yml
+Dockerfile
+.dockerignore
+deploy
+packaging

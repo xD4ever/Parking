@@ -72,6 +72,20 @@ public class UtilisateurDAO {
         }
     }
 
+    /** Vrai si l'utilisateur a une réservation en cours ou à venir, comme conducteur ou sur une de ses places. */
+    public boolean aDesReservationsActives(Connection conn, int id) throws SQLException {
+        String sql = "SELECT 1 FROM RESERVATION r JOIN PLACE_PARKING p ON p.id_place = r.id_place "
+                + "WHERE (r.id_utilisateur = ? OR p.id_loueur = ?) AND r.statut IN ('EN_ATTENTE', 'CONFIRMEE') "
+                + "AND r.date_fin > now() LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     public boolean supprimer(Connection conn, int id) throws SQLException {
         String sql = "DELETE FROM UTILISATEUR WHERE id_utilisateur = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {

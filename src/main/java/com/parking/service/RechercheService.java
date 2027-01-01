@@ -14,7 +14,10 @@ import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -29,6 +32,36 @@ public class RechercheService {
 
     /** Détail d'une place : ses créneaux d'ouverture et ses créneaux déjà pris. */
     public record DetailPlace(PlaceParking place, List<Disponibilite> disponibilites, List<Reservation> occupees) {
+    }
+
+    /**
+     * Un parking trouvé : nombre de places libres et compatibles sur le créneau, et la place qui serait attribuée
+     * en réservant dans ce parking (avec son prix).
+     */
+    public record ResultatParking(Parking parking, Integer distanceMetres, int placesLibres, PlaceParking placeAttribuee,
+                                  long prixTotalCentimes, boolean rechargeDisponible) {
+    }
+
+    /** Une place d'un parking sur un créneau : libre (ouverte et pas réservée) et compatible avec le véhicule. */
+    public record EtatPlace(PlaceParking place, boolean libre, boolean compatible) {
+    }
+
+    /** Les places d'un parking sur un créneau, et celle qui serait attribuée (null si aucune ne convient). */
+    public record DisponibiliteParking(Parking parking, List<EtatPlace> places, PlaceParking placeAttribuee,
+                                       long prixTotalCentimes, boolean rechargeDisponible) {
+        public int placesLibres() {
+            return (int) places.stream().filter(e -> e.libre() && e.compatible()).count();
+        }
+    }
+
+    /**
+     * Ordre d'attribution d'une place quand on réserve dans un parking sans choisir sa place :
+     * une place avec borne pour une voiture électrique, puis la moins chère, puis par numéro.
+     */
+    public static Comparator<PlaceParking> ordreAttribution(TypeVehicule type) {
+        Comparator<PlaceParking> borne = Comparator.comparingInt(
+                p -> type == TypeVehicule.ELECTRIQUE && p.getTypePlace() == TypePlace.ELECTRIQUE ? 0 : 1);
+        return borne.thenComparingDouble(PlaceParking::getTarifHoraire).thenComparing(PlaceParking::getNumero);
     }
 
     private final PlaceParkingDAO placeDAO = new PlaceParkingDAO();
@@ -92,6 +125,72 @@ public class RechercheService {
                 resultats.sort(Comparator.comparing(Resultat::prixTotalCentimes));
             }
             return resultats;
+        });
+    }
+
+    /**
+     * Parkings ayant au moins une place libre et compatible sur le créneau (mêmes critères que chercher),
+     * triés par distance si une position est donnée, sinon par prix.
+     */
+    public List<ResultatParking> chercherParkings(Double lat, Double lng, Double rayonKm, String zone,
+                                                  LocalDateTime debut, int dureeHeures, TypeVehicule typeVehicule) {
+        Map<Integer, List<Resultat>> parParking = new LinkedHashMap<>();
+        for (Resultat r : chercher(lat, lng, rayonKm, zone, debut, dureeHeures, typeVehicule)) {
+            parParking.computeIfAbsent(r.place().getParking().getIdParking(), k -> new ArrayList<>()).add(r);
+        }
+        List<ResultatParking> res = new ArrayList<>();
+        for (List<Resultat> groupe : parParking.values()) {
+            PlaceParking attribuee = groupe.stream().map(Resultat::place).min(ordreAttribution(typeVehicule)).orElseThrow();
+            boolean recharge = typeVehicule == TypeVehicule.ELECTRIQUE
+                    && groupe.stream().anyMatch(r -> r.place().getTypePlace() == TypePlace.ELECTRIQUE);
+            res.add(new ResultatParking(attribuee.getParking(), groupe.get(0).distanceMetres(), groupe.size(), attribuee,
+                    Conversion.versCentimes(attribuee.getTarifHoraire()) * dureeHeures, recharge));
+        }
+        if (lat != null) {
+            res.sort(Comparator.comparing(ResultatParking::distanceMetres));
+        } else {
+            res.sort(Comparator.comparingLong(ResultatParking::prixTotalCentimes));
+        }
+        return res;
+    }
+
+    /**
+     * Toutes les places visibles d'un parking sur [debut, debut + dureeHeures] : libres ou non, compatibles ou non
+     * avec le type de véhicule (toutes compatibles si typeVehicule est null), et la place qui serait attribuée.
+     */
+    public DisponibiliteParking disponibiliteParking(int idParking, LocalDateTime debut, int dureeHeures, TypeVehicule typeVehicule) {
+        if (debut == null || dureeHeures < 1) {
+            throw ErreurMetier.invalide("PARAMETRE_INVALIDE", "debut et dureeHeures (>= 1) sont obligatoires");
+        }
+        LocalDateTime fin = debut.plusHours(dureeHeures);
+        List<TypePlace> compatibles = typeVehicule == null ? List.of(TypePlace.values()) : Vehicule.typesCompatibles(typeVehicule);
+        return ConnexionBD.avec(conn -> {
+            Parking parking = parkingDAO.trouverParId(conn, idParking);
+            if (parking == null) {
+                throw ErreurMetier.introuvable("PARKING_INTROUVABLE", "Parking introuvable");
+            }
+            reservationDAO.expirerAttentes(conn, minutesAttente);
+            Set<Integer> sansReservation = new HashSet<>();
+            for (PlaceParking p : placeDAO.chercherLibres(conn, List.of(TypePlace.values()), debut, fin)) {
+                if (p.getParking().getIdParking() == idParking) {
+                    sansReservation.add(p.getIdPlace());
+                }
+            }
+            List<EtatPlace> places = new ArrayList<>();
+            for (PlaceParking p : placeDAO.trouverParParking(conn, idParking)) {
+                if (!p.estReservable()) {
+                    continue;
+                }
+                boolean libre = sansReservation.contains(p.getIdPlace())
+                        && Disponibilite.couvrent(disponibiliteDAO.trouverParPlace(conn, p.getIdPlace()), debut, fin);
+                places.add(new EtatPlace(p, libre, compatibles.contains(p.getTypePlace())));
+            }
+            PlaceParking attribuee = places.stream().filter(e -> e.libre() && e.compatible()).map(EtatPlace::place)
+                    .min(ordreAttribution(typeVehicule)).orElse(null);
+            long prix = attribuee == null ? 0 : Conversion.versCentimes(attribuee.getTarifHoraire()) * dureeHeures;
+            boolean recharge = typeVehicule == TypeVehicule.ELECTRIQUE && places.stream()
+                    .anyMatch(e -> e.libre() && e.place().getTypePlace() == TypePlace.ELECTRIQUE);
+            return new DisponibiliteParking(parking, places, attribuee, prix, recharge);
         });
     }
 

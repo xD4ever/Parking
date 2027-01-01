@@ -32,12 +32,14 @@ CREATE TABLE IF NOT EXISTS VEHICULE (
     modele           VARCHAR(50) NOT NULL,
     type_vehicule    VARCHAR(20) NOT NULL,
     id_utilisateur   INTEGER     NOT NULL REFERENCES UTILISATEUR (id_utilisateur) ON DELETE CASCADE,
-    CONSTRAINT ck_vehicule_type CHECK (type_vehicule IN ('NORMALE', 'THERMIQUE', 'ELECTRIQUE', 'CAMION'))
+    CONSTRAINT ck_vehicule_type CHECK (type_vehicule IN ('THERMIQUE', 'ELECTRIQUE', 'CAMION'))
 );
 CREATE INDEX IF NOT EXISTS idx_vehicule_utilisateur ON VEHICULE (id_utilisateur);
--- Mise à jour d'une base créée avant l'ajout du type NORMALE (CREATE TABLE IF NOT EXISTS ne touche pas une table existante)
+-- Mise à jour d'une base existante (CREATE TABLE IF NOT EXISTS ne touche pas une table existante) :
+-- le type NORMALE n'existe plus, une voiture « normale » est une voiture thermique.
 ALTER TABLE VEHICULE DROP CONSTRAINT IF EXISTS ck_vehicule_type;
-ALTER TABLE VEHICULE ADD CONSTRAINT ck_vehicule_type CHECK (type_vehicule IN ('NORMALE', 'THERMIQUE', 'ELECTRIQUE', 'CAMION'));
+UPDATE VEHICULE SET type_vehicule = 'THERMIQUE' WHERE type_vehicule = 'NORMALE';
+ALTER TABLE VEHICULE ADD CONSTRAINT ck_vehicule_type CHECK (type_vehicule IN ('THERMIQUE', 'ELECTRIQUE', 'CAMION'));
 
 -- 3. PARKING
 CREATE TABLE IF NOT EXISTS PARKING (

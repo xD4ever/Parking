@@ -3,6 +3,7 @@ package com.parking.service;
 import com.parking.dao.*;
 import com.parking.modele.parking.Disponibilite;
 import com.parking.modele.parking.PlaceParking;
+import com.parking.modele.utilisateur.TypeVehicule;
 import com.parking.modele.reservation.ModePaiement;
 import com.parking.modele.reservation.Paiement;
 import com.parking.modele.reservation.Reservation;
@@ -38,12 +39,21 @@ public class ReservationService {
     private final BanqueSimulee banque;
     private final int minutesAttente;
     private final int dureeMaxHeures;
+    private final long supplementChoixPlaceCentimes;
+    private final RechercheService recherche;
 
     public ReservationService() {
         this(new BanqueSimulee(BanqueSimulee.Mode.ACCEPTER), 15, 720);
     }
 
     public ReservationService(BanqueSimulee banque, int minutesAttente, int dureeMaxHeures) {
+        this(banque, minutesAttente, dureeMaxHeures, 100);
+    }
+
+    /** supplementChoixPlaceCentimes : ajouté au prix quand le conducteur choisit lui-même sa place (1 € par défaut). */
+    public ReservationService(BanqueSimulee banque, int minutesAttente, int dureeMaxHeures, long supplementChoixPlaceCentimes) {
+        this.supplementChoixPlaceCentimes = supplementChoixPlaceCentimes;
+        this.recherche = new RechercheService(minutesAttente);
         this.banque = banque;
         this.minutesAttente = minutesAttente;
         this.dureeMaxHeures = dureeMaxHeures;
@@ -58,6 +68,50 @@ public class ReservationService {
      */
     public Reservation creer(Utilisateur conducteur, int idPlace, String immatriculation,
                              LocalDateTime debut, int dureeHeures) {
+        return creer(conducteur, idPlace, immatriculation, debut, dureeHeures, false);
+    }
+
+    /**
+     * Réserve dans un parking sans choisir sa place : la place est attribuée parmi celles qui sont libres et
+     * compatibles avec le véhicule (borne d'abord pour une voiture électrique, puis la moins chère).
+     * Si quelqu'un prend cette place au même moment, la suivante est essayée.
+     */
+    public Reservation creerDansParking(Utilisateur conducteur, int idParking, String immatriculation,
+                                        LocalDateTime debut, int dureeHeures) {
+        String immat = CompteService.normaliser(immatriculation);
+        Vehicule vehicule = ConnexionBD.avec(conn -> vehiculeDAO.trouverParImmatriculation(conn, immat));
+        if (vehicule == null || vehicule.getProprietaire().getIdUtilisateur() != conducteur.getIdUtilisateur()) {
+            throw ErreurMetier.introuvable("VEHICULE_INTROUVABLE", "Véhicule introuvable dans votre compte");
+        }
+        TypeVehicule type = vehicule.getTypeVehicule();
+        List<PlaceParking> candidates = recherche.disponibiliteParking(idParking, debut, dureeHeures, type).places().stream()
+                .filter(e -> e.libre() && e.compatible())
+                .map(RechercheService.EtatPlace::place)
+                .sorted(RechercheService.ordreAttribution(type))
+                .toList();
+        for (PlaceParking place : candidates) {
+            try {
+                return creer(conducteur, place.getIdPlace(), immat, debut, dureeHeures, false);
+            } catch (ErreurMetier e) {
+                if (!"PLACE_DEJA_RESERVEE".equals(e.getCode())) {
+                    throw e;
+                }
+            }
+        }
+        throw ErreurMetier.conflit("AUCUNE_PLACE_LIBRE",
+                "Plus aucune place compatible avec ton véhicule n'est libre dans ce parking sur ce créneau", null);
+    }
+
+    /** Supplément (centimes) quand le conducteur choisit sa place exacte. */
+    public long getSupplementChoixPlaceCentimes() {
+        return supplementChoixPlaceCentimes;
+    }
+
+    /**
+     * choixPlace : le conducteur a choisi lui-même cette place (plan du parking) ; le supplément est ajouté au prix.
+     */
+    public Reservation creer(Utilisateur conducteur, int idPlace, String immatriculation,
+                             LocalDateTime debut, int dureeHeures, boolean choixPlace) {
         if (debut == null) {
             throw ErreurMetier.invalide("PARAMETRE_INVALIDE", "La date de début est obligatoire");
         }
@@ -110,8 +164,9 @@ public class ReservationService {
                             "Ce véhicule a déjà une réservation qui chevauche ce créneau", null);
                 }
 
-                // 6. Prix = tarif horaire x nombre d'heures, puis insertion EN_ATTENTE
-                long prixCentimes = Conversion.versCentimes(place.getTarifHoraire()) * dureeHeures;
+                // 6. Prix = tarif horaire x nombre d'heures (+ supplément si la place a été choisie), puis insertion EN_ATTENTE
+                long prixCentimes = Conversion.versCentimes(place.getTarifHoraire()) * dureeHeures
+                        + (choixPlace ? supplementChoixPlaceCentimes : 0);
                 Reservation r = new Reservation(0, debut, fin, StatutReservation.EN_ATTENTE,
                         Conversion.versEuros(prixCentimes), conducteur, vehicule, place);
                 reservationDAO.creer(conn, r);
@@ -158,6 +213,24 @@ public class ReservationService {
                 reservationDAO.changerStatut(conn, idReservation, StatutReservation.ANNULEE);
             }
             return new ResultatPaiement(accepte, reservationDAO.trouverParId(conn, idReservation));
+        });
+    }
+
+    /**
+     * DÉMO UNIQUEMENT (clé demo.reservationSansPaiement) : confirme une réservation EN_ATTENTE sans passer par la
+     * banque. Aucun paiement n'est enregistré et le loueur n'est pas crédité, puisqu'aucun argent n'a circulé.
+     */
+    public Reservation confirmerSansPaiement(Utilisateur conducteur, int idReservation) {
+        ConnexionBD.avec(conn -> reservationDAO.expirerAttentes(conn, minutesAttente));
+        return ConnexionBD.enTransaction(conn -> {
+            Reservation r = reservationAMoi(conn, conducteur, idReservation, true);
+            if (r.getStatut() != StatutReservation.EN_ATTENTE) {
+                throw ErreurMetier.conflit("STATUT_INVALIDE",
+                        "Cette réservation ne peut pas être confirmée (statut " + r.getStatut() + ")",
+                        Map.of("statut", r.getStatut().name()));
+            }
+            reservationDAO.changerStatut(conn, idReservation, StatutReservation.CONFIRMEE);
+            return reservationDAO.trouverParId(conn, idReservation);
         });
     }
 

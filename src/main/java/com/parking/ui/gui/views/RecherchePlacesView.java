@@ -16,14 +16,15 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Résultats de recherche (maquette p.5) : critères en haut, liste des places à gauche, carte à droite.
- * Les places viennent de l'API : GET /places/recherche (libres, validées et compatibles avec le véhicule).
+ * Résultats de recherche (maquette p.5) : critères en haut, liste des parkings à gauche, carte à droite.
+ * Les parkings viennent de l'API : GET /parkings/recherche (au moins une place libre, validée et compatible avec le
+ * véhicule). Le prix affiché est celui de la place attribuée en réservant dans ce parking.
  */
 public class RecherchePlacesView extends JPanel implements Router.Rafraichissable {
 
-    /** Une place libre renvoyée par l'API. */
+    /** Un parking renvoyé par l'API (id = id du parking). */
     record Resultat(int id, String nom, String details, boolean electrique, long tarifCentimes, long prixTotalCentimes,
-                    double latitude, double longitude) {
+                    double latitude, double longitude, int placesLibres) {
     }
 
     /** Positions de repli sur la carte quand les parkings n'ont pas de coordonnées distinctes. */
@@ -98,7 +99,7 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
             if (resultats.isEmpty() && !partout) {
                 resultats = chercher(r, null);
                 if (!resultats.isEmpty()) {
-                    remarque = "Rien de libre à « " + destination + " » sur ce créneau : voici les autres places compatibles.";
+                    remarque = "Rien de libre à « " + destination + " » sur ce créneau : voici les autres parkings.";
                 }
             }
         } catch (ApiClient.ErreurApi e) {
@@ -108,7 +109,7 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
     }
 
     private List<Resultat> chercher(GareoContext.Recherche r, String zone) {
-        StringBuilder url = new StringBuilder("/places/recherche?taille=100")
+        StringBuilder url = new StringBuilder("/parkings/recherche?taille=100")
                 .append("&debut=").append(ApiClient.enc(ApiClient.iso(r.debut())))
                 .append("&dureeHeures=").append(r.heures())
                 .append("&typeVehicule=").append(r.typeVehicule());
@@ -117,16 +118,14 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         }
         List<Resultat> res = new ArrayList<>();
         for (JsonNode e : GareoContext.getInstance().getApi().get(url.toString()).path("elements")) {
-            JsonNode place = e.path("place");
-            JsonNode parking = place.path("parking");
-            String type = place.path("typePlace").asText();
-            String details = Formats.typePlace(type)
-                    + (e.path("rechargeDisponible").asBoolean() ? " · recharge dispo" : "")
-                    + " · " + parking.path("adresse").asText();
-            res.add(new Resultat(place.path("id").asInt(),
-                    parking.path("nom").asText() + " · " + place.path("numero").asText(), details,
-                    "ELECTRIQUE".equals(type), place.path("tarifHoraireCentimes").asLong(), e.path("prixTotalCentimes").asLong(),
-                    parking.path("latitude").asDouble(), parking.path("longitude").asDouble()));
+            JsonNode parking = e.path("parking");
+            int libres = e.path("placesLibres").asInt();
+            boolean recharge = e.path("rechargeDisponible").asBoolean();
+            String details = libres + (libres > 1 ? " places libres" : " place libre")
+                    + (recharge ? " · recharge dispo" : "") + " · " + parking.path("adresse").asText();
+            res.add(new Resultat(parking.path("id").asInt(), parking.path("nom").asText(), details, recharge,
+                    e.path("tarifHoraireCentimes").asLong(), e.path("prixTotalCentimes").asLong(),
+                    parking.path("latitude").asDouble(), parking.path("longitude").asDouble(), libres));
         }
         return res;
     }
@@ -137,7 +136,7 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         liste.removeAll();
         Ligne entete = new Ligne(10);
         int n = resultats.size();
-        entete.ajouter(UITheme.titreSection(n + (n > 1 ? " places libres" : " place libre"), 29));
+        entete.ajouter(UITheme.titreSection(n + (n > 1 ? " parkings" : " parking"), 29));
         entete.pousser();
         if (n > 1) {
             entete.ajouter(UITheme.texte("Triées par prix", 14.5f, false, UITheme.TEXTE_DOUX));
@@ -148,8 +147,8 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
             liste.ajouter(EtatVide.erreur("Recherche impossible", erreur,
                     new Bouton("Réessayer", Bouton.Style.NOIR).marges(11, 20).action(this::rafraichir)));
         } else if (n == 0) {
-            liste.ajouter(EtatVide.carte("Aucune place libre",
-                    "Aucune place compatible avec ton véhicule n'est libre sur ce créneau. Essaie un autre horaire ou une durée plus courte.",
+            liste.ajouter(EtatVide.carte("Aucun parking disponible",
+                    "Aucun parking n'a de place libre pour ton véhicule sur ce créneau. Essaie un autre horaire ou une durée plus courte.",
                     new Bouton("Modifier la recherche", Bouton.Style.NOIR).marges(11, 20).action(() -> navigate.accept(Screen.HOME))));
         }
         if (remarque != null) {
@@ -166,7 +165,7 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         carte.repaint();
     }
 
-    /** Une place dans la liste : noire avec bord lime si elle est sélectionnée. */
+    /** Un parking dans la liste : noir avec bord lime s'il est sélectionné. */
     private JComponent carteResultat(Resultat p, int index, int heures) {
         boolean choisie = index == selection;
         Color texte = choisie ? Color.WHITE : UITheme.TEXTE;
@@ -209,7 +208,7 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         return c;
     }
 
-    /** Premier clic : sélectionne la place ; second clic : ouvre son détail. */
+    /** Premier clic : sélectionne le parking ; second clic : ouvre son détail. */
     private void choisir(int index) {
         if (index == selection) {
             ouvrir(index);
@@ -220,7 +219,7 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
     }
 
     private void ouvrir(int index) {
-        GareoContext.getInstance().setPlaceChoisie(resultats.get(index).id());
+        GareoContext.getInstance().setParkingChoisi(resultats.get(index).id());
         navigate.accept(Screen.DETAIL);
     }
 
@@ -247,7 +246,7 @@ public class RecherchePlacesView extends JPanel implements Router.Rafraichissabl
         }
 
         /**
-         * Position de chaque place en fraction de la carte (x, y), d'après la latitude et la longitude du parking.
+         * Position de chaque parking en fraction de la carte (x, y), d'après sa latitude et sa longitude.
          * Les étiquettes qui se chevauchent sont légèrement décalées.
          */
         private Point2D.Double[] positions() {

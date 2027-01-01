@@ -14,11 +14,16 @@ public final class GareoContext {
     private boolean inscriptionDemandee;
     private Recherche recherche = Recherche.parDefaut();
     private Integer placeChoisie;
+    private Integer parkingChoisi;
     private String vehiculeParDefaut;
+    /** Véhicule sélectionné sur la page de détail (repris par le choix de l'étage), ou null. */
+    private String vehiculeChoisi;
+    /** Démo « choix de l'étage » : id de réservation -> « niveau -3 · place C8 » (gardé le temps de la session). */
+    private final java.util.Map<Integer, String> placesExactes = new java.util.HashMap<>();
     /** Écran à afficher juste après la connexion (là où l'invité voulait aller), ou null. */
     private Screen ecranApresConnexion;
 
-    /** Critères saisis sur l'accueil, affichés en haut des résultats. typeVehicule : NORMALE, THERMIQUE, ELECTRIQUE ou CAMION. */
+    /** Critères saisis sur l'accueil, affichés en haut des résultats. typeVehicule : THERMIQUE, ELECTRIQUE ou CAMION. */
     public record Recherche(String destination, LocalDateTime debut, int heures, String typeVehicule) {
         static Recherche parDefaut() {
             LocalDateTime demain14h = LocalDate.now().plusDays(1).atTime(14, 0);
@@ -50,6 +55,10 @@ public final class GareoContext {
     public Recherche getRecherche() { return recherche; }
     public void setRecherche(Recherche recherche) { this.recherche = recherche; }
 
+    /** Parking ouvert dans l'écran de détail (id de l'API) : on y réserve, la place est attribuée ou choisie. */
+    public Integer getParkingChoisi() { return parkingChoisi; }
+    public void setParkingChoisi(Integer parkingChoisi) { this.parkingChoisi = parkingChoisi; }
+
     /** Place ouverte dans l'écran de détail (id de l'API). */
     public Integer getPlaceChoisie() { return placeChoisie; }
     public void setPlaceChoisie(Integer placeChoisie) { this.placeChoisie = placeChoisie; }
@@ -57,6 +66,12 @@ public final class GareoContext {
     /** Immatriculation du véhicule choisi par défaut dans « Profil et véhicules ». */
     public String getVehiculeParDefaut() { return vehiculeParDefaut; }
     public void setVehiculeParDefaut(String immatriculation) { this.vehiculeParDefaut = immatriculation; }
+
+    public String getVehiculeChoisi() { return vehiculeChoisi; }
+    public void setVehiculeChoisi(String immatriculation) { this.vehiculeChoisi = immatriculation; }
+
+    public String getPlaceExacte(int idReservation) { return placesExactes.get(idReservation); }
+    public void setPlaceExacte(int idReservation, String description) { placesExactes.put(idReservation, description); }
 
     /** Écran à rouvrir après la connexion (ex : la place qu'on voulait réserver), ou null. */
     public Screen getEcranApresConnexion() { return ecranApresConnexion; }

@@ -86,6 +86,24 @@ public final class ReponsesDto {
     public record ParkingDetailDto(ParkingDto parking, List<PlaceDto> places) {
     }
 
+    /** Un parking dans les résultats : places libres et compatibles, et la place attribuée si on y réserve. */
+    public record ParkingResultatDto(ParkingDto parking, Integer distanceMetres, int placesLibres, PlaceDto placeAttribuee,
+                                     long tarifHoraireCentimes, long prixTotalCentimes, boolean rechargeDisponible) {
+    }
+
+    /** Une place d'un parking sur le créneau demandé (plan du parking). */
+    public record EtatPlaceDto(int id, String numero, String typePlace, long tarifHoraireCentimes, boolean libre, boolean compatible) {
+    }
+
+    /**
+     * Places d'un parking sur un créneau. placeAttribuee / prixTotalCentimes : réservation sans choix de place
+     * (null si aucune place ne convient) ; supplementChoixPlaceCentimes : à ajouter pour choisir sa place.
+     */
+    public record DisponibiliteParkingDto(ParkingDto parking, List<EtatPlaceDto> places, int placesLibres,
+                                          PlaceDto placeAttribuee, Long prixTotalCentimes, boolean rechargeDisponible,
+                                          long supplementChoixPlaceCentimes) {
+    }
+
     public record PlaceLoueurDto(PlaceDto place, List<DisponibiliteDto> disponibilites) {
     }
 

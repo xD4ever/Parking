@@ -23,7 +23,12 @@ public class ReservationsView extends JPanel implements Router.Rafraichissable {
 
     /** Une réservation de l'utilisateur connecté. */
     record Resa(int id, String statut, LocalDateTime debut, LocalDateTime fin, long prixCentimes, String place,
-                String vehicule, LocalDateTime expireLe, JsonNode paiement) {
+                String vehicule, LocalDateTime expireLe, JsonNode paiement, String placeExacte) {
+
+        /** Place avec, si elle a été choisie (démo « choix de l'étage »), le niveau et la place exacte. */
+        String placeComplete() {
+            return placeExacte == null ? place : place + " · " + placeExacte;
+        }
 
         boolean enCours(LocalDateTime maintenant) {
             return statut.equals("CONFIRMEE") && !debut.isAfter(maintenant) && fin.isAfter(maintenant);
@@ -134,7 +139,8 @@ public class ReservationsView extends JPanel implements Router.Rafraichissable {
                     ApiClient.date(r.path("debut")), ApiClient.date(r.path("fin")), r.path("prixTotalCentimes").asLong(),
                     place.path("parkingNom").asText() + " · " + place.path("numero").asText(),
                     v.path("marque").asText() + " " + v.path("modele").asText(),
-                    ApiClient.date(r.path("expireLe")), r.path("paiement")));
+                    ApiClient.date(r.path("expireLe")), r.path("paiement"),
+                    GareoContext.getInstance().getPlaceExacte(r.path("id").asInt())));
         }
         return liste;
     }
@@ -162,8 +168,9 @@ public class ReservationsView extends JPanel implements Router.Rafraichissable {
         nom.setForeground(Color.WHITE);
         infos.ajouter(nom);
         infos.espace(4);
-        infos.ajouter(UITheme.paragraphe(r.vehicule() + " · " + Formats.creneau(r.debut(), r.fin()) + " · " + Formats.euros(r.prixCentimes()),
-                15.5f, UITheme.TEXTE_SUR_NOIR, 420));
+        infos.ajouter(UITheme.paragraphe((r.placeExacte() == null ? "" : "<b>" + r.placeExacte() + "</b> · ")
+                        + r.vehicule() + " · " + Formats.creneau(r.debut(), r.fin()) + " · " + Formats.euros(r.prixCentimes()),
+                15.5f, UITheme.TEXTE_SUR_NOIR, 480));
 
         Ligne temps = new Ligne(8);
         temps.ajouter(minuteur);
@@ -232,7 +239,7 @@ public class ReservationsView extends JPanel implements Router.Rafraichissable {
                     || (filtre == 2 && r.statut().equals("TERMINEE"))
                     || (filtre == 3 && r.statut().equals("ANNULEE"));
             if (garder) {
-                t.ajouterLigne(Tableau.cellule(r.place(), true), Tableau.cellule(Formats.creneau(r.debut(), r.fin()), false),
+                t.ajouterLigne(Tableau.cellule(r.placeComplete(), true), Tableau.cellule(Formats.creneau(r.debut(), r.fin()), false),
                         Tableau.cellule(r.vehicule(), false), Tableau.cellule(Formats.euros(r.prixCentimes()), false),
                         Etiquette.statut(r.statut()), action(r, maintenant));
                 lignes++;
@@ -284,7 +291,7 @@ public class ReservationsView extends JPanel implements Router.Rafraichissable {
 
     private void annuler(Resa r) {
         String rembourse = r.statut().equals("CONFIRMEE") ? " Elle sera remboursée." : "";
-        int choix = JOptionPane.showConfirmDialog(this, "Annuler la réservation « " + r.place() + " » ?" + rembourse,
+        int choix = JOptionPane.showConfirmDialog(this, "Annuler la réservation « " + r.placeComplete() + " » ?" + rembourse,
                 "Annuler la réservation", JOptionPane.YES_NO_OPTION);
         if (choix != JOptionPane.YES_OPTION) {
             return;
@@ -304,7 +311,7 @@ public class ReservationsView extends JPanel implements Router.Rafraichissable {
                 ? "Montant payé : " + Formats.euros(p.path("montantCentimes").asLong()) + " (" + Formats.modePaiement(p.path("modePaiement").asText())
                   + ")\nPayé le " + Formats.dateHeure(ApiClient.date(p.path("datePaiement")))
                 : "Montant : " + Formats.euros(r.prixCentimes());
-        JOptionPane.showMessageDialog(this, r.place() + "\n" + Formats.creneau(r.debut(), r.fin()) + "\n" + r.vehicule() + "\n\n" + paiement,
+        JOptionPane.showMessageDialog(this, r.placeComplete() + "\n" + Formats.creneau(r.debut(), r.fin()) + "\n" + r.vehicule() + "\n\n" + paiement,
                 "Reçu n° " + r.id(), JOptionPane.INFORMATION_MESSAGE);
     }
 

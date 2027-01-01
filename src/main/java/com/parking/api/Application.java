@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -42,8 +43,15 @@ public class Application {
         if (config.getBoolean("db.initialiser", true)) {
             ConnexionBD.executerScript("schema.sql");
         }
-        if (config.getBoolean("demo.donnees", false) && DonneesDemo.creerSiVide()) {
-            LOG.info("Base vide : places de démonstration créées (désactivable avec DEMO_DONNEES=false)");
+        if (config.getBoolean("demo.donnees", false)) {
+            if (DonneesDemo.creerSiVide()) {
+                LOG.info("Base vide : parkings de démonstration créés (désactivable avec DEMO_DONNEES=false)");
+            } else {
+                int ajoutees = DonneesDemo.completer();
+                if (ajoutees > 0) {
+                    LOG.info("{} places de démonstration ajoutées aux parkings existants", ajoutees);
+                }
+            }
         }
 
         // 2. Sécurité
@@ -60,8 +68,9 @@ public class Application {
         AuthService authService = new AuthService();
         authService.creerAdminSiAbsent(config.get("admin.email"), config.get("admin.motDePasse"));
         RechercheService rechercheService = new RechercheService(minutesAttente);
+        long supplementChoixPlace = Conversion.versCentimes(Double.parseDouble(config.get("reservation.supplementChoixPlace", "1.00")));
         ReservationService reservationService = new ReservationService(banque, minutesAttente,
-                config.getInt("reservation.dureeMaxHeures", 720));
+                config.getInt("reservation.dureeMaxHeures", 720), supplementChoixPlace);
         Securite securite = new Securite(jwtService, authService);
 
         // 4. Serveur HTTP
@@ -78,9 +87,15 @@ public class Application {
         // 5. Routes
         app.get(PREFIXE + "/sante", ctx -> ctx.json(Map.of("statut", "OK")));
         app.get(PREFIXE + "/openapi.yaml", Application::contrat);
-        new AuthControleur(authService, new CompteService(), jwtService, securite).enregistrer(app, PREFIXE);
-        new PlaceControleur(rechercheService).enregistrer(app, PREFIXE);
-        new ReservationControleur(reservationService, securite).enregistrer(app, PREFIXE);
+        Duration quartDHeure = Duration.ofMinutes(15);
+        new AuthControleur(authService, new CompteService(), jwtService, securite,
+                new LimiteurTentatives(config.getInt("securite.connexion.maxParEmail", 5), quartDHeure),
+                new LimiteurTentatives(config.getInt("securite.connexion.maxParIp", 30), quartDHeure),
+                new LimiteurTentatives(config.getInt("securite.inscription.maxParIp", 10), Duration.ofHours(1)),
+                config.getBoolean("proxy.confiance", false)).enregistrer(app, PREFIXE);
+        new PlaceControleur(rechercheService, supplementChoixPlace).enregistrer(app, PREFIXE);
+        new ReservationControleur(reservationService, securite, config.getBoolean("demo.reservationSansPaiement", false))
+                .enregistrer(app, PREFIXE);
         new LoueurControleur(new LoueurService(), securite).enregistrer(app, PREFIXE);
         new AdminControleur(new AdminService(), reservationService, securite).enregistrer(app, PREFIXE);
 

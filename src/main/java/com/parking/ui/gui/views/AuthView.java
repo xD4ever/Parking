@@ -155,8 +155,12 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
                 .obligatoire("Saisis ton numéro de téléphone")
                 .regle(Champ.TELEPHONE, "Numéro invalide (ex : 06 12 34 56 78)");
         Champ.MotDePasse motDePasse = Champ.motDePasse(UITheme.BLANC)
-                .obligatoire("Choisis un mot de passe")
-                .regle(Champ.auMoins(8), "Au moins 8 caractères");
+                .obligatoire("Choisis un mot de passe");
+        // même règle que l'API : 16 caractères, minuscule, majuscule, caractère spécial (un message par exigence)
+        for (com.parking.securite.RegleMotDePasse.Exigence e : com.parking.securite.RegleMotDePasse.EXIGENCES) {
+            motDePasse.regle(e.test(), e.message());
+        }
+        motDePasse.setToolTipText(com.parking.securite.RegleMotDePasse.DESCRIPTION);
         Champ.MotDePasse confirmation = Champ.motDePasse(UITheme.BLANC)
                 .obligatoire("Confirme ton mot de passe");
         JLabel verification = new JLabel(" ");
@@ -200,7 +204,10 @@ public class AuthView extends JPanel implements Router.Rafraichissable {
                 UITheme.champ("Prénom", true, prenom), UITheme.champ("Nom", true, nom),
                 UITheme.champ("Email", true, email), UITheme.champ("Téléphone", true, telephone),
                 UITheme.champ("Mot de passe", true, motDePasse), UITheme.champ("Confirmer le mot de passe", true, confirmation)));
-        f.espace(12);
+        f.espace(4);
+        f.ajouter(UITheme.texte("Mot de passe : " + com.parking.securite.RegleMotDePasse.DESCRIPTION + ".",
+                13.5f, false, UITheme.TEXTE_DOUX));
+        f.espace(8);
         f.ajouter(verification);
         f.espace(14);
         Bouton creer = new Bouton("Créer mon compte", Bouton.Style.NOIR).marges(18, 22).taille(17);

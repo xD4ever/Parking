@@ -3,20 +3,18 @@ package com.parking.service;
 import com.parking.dao.ConnexionBD;
 import com.parking.dao.ReservationDAO;
 import com.parking.dao.VehiculeDAO;
+import com.parking.modele.utilisateur.Immatriculation;
 import com.parking.modele.utilisateur.TypeVehicule;
 import com.parking.modele.utilisateur.Utilisateur;
 import com.parking.modele.utilisateur.Vehicule;
 
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * Gestion des véhicules du conducteur connecté.
  * Responsable : Malek
  */
 public class CompteService {
-    private static final Pattern IMMATRICULATION = Pattern.compile("^[A-Z0-9-]{4,15}$");
-
     private final VehiculeDAO vehiculeDAO = new VehiculeDAO();
     private final ReservationDAO reservationDAO = new ReservationDAO();
 
@@ -25,9 +23,9 @@ public class CompteService {
     }
 
     public Vehicule ajouterVehicule(Utilisateur u, String immatriculation, String marque, String modele, TypeVehicule type) {
-        String immat = normaliser(immatriculation);
-        if (!IMMATRICULATION.matcher(immat).matches()) {
-            throw ErreurMetier.invalide("IMMATRICULATION_INVALIDE", "Immatriculation invalide (ex : AB-123-CD)");
+        String immat = Immatriculation.normaliser(immatriculation);
+        if (immat == null) {
+            throw ErreurMetier.invalide("IMMATRICULATION_INVALIDE", Immatriculation.MESSAGE);
         }
         if (marque == null || marque.isBlank() || modele == null || modele.isBlank() || type == null) {
             throw ErreurMetier.invalide("CHAMP_OBLIGATOIRE", "Marque, modèle et type de véhicule sont obligatoires");
@@ -58,11 +56,15 @@ public class CompteService {
         });
     }
 
-    /** "ab 123 cd" -> "AB-123-CD" */
+    /**
+     * "ab 123 cd" -> "AB-123-CD" (forme enregistrée). Une plaque qui ne suit pas le format français, enregistrée
+     * avant ce contrôle, est seulement mise en majuscules : on peut toujours la retrouver pour la supprimer.
+     */
     public static String normaliser(String immatriculation) {
         if (immatriculation == null) {
             return "";
         }
-        return immatriculation.trim().toUpperCase().replace(' ', '-');
+        String forme = Immatriculation.normaliser(immatriculation);
+        return forme != null ? forme : immatriculation.trim().toUpperCase().replace(' ', '-');
     }
 }

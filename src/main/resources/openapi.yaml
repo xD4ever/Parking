@@ -70,6 +70,9 @@ components:
     RegleMetier:
       description: 422 - refusé par une règle métier
       content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } }
+    TropDeTentatives:
+      description: 429 - TROP_DE_TENTATIVES ; details.reessayerDansSecondes indique quand réessayer
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erreur' } } }
 
   schemas:
     Erreur:
@@ -81,7 +84,7 @@ components:
         details: { type: object, additionalProperties: true }
 
     Role: { type: string, enum: [CONDUCTEUR, LOUEUR, ADMIN] }
-    TypeVehicule: { type: string, enum: [NORMALE, THERMIQUE, ELECTRIQUE, CAMION] }
+    TypeVehicule: { type: string, enum: [THERMIQUE, ELECTRIQUE, CAMION], description: "THERMIQUE -> places STANDARD ; ELECTRIQUE -> STANDARD ou ELECTRIQUE ; CAMION -> CAMION" }
     TypePlace: { type: string, enum: [STANDARD, ELECTRIQUE, CAMION] }
     StatutReservation: { type: string, enum: [EN_ATTENTE, CONFIRMEE, ANNULEE, TERMINEE] }
     StatutValidation: { type: string, enum: [EN_VERIFICATION, VALIDEE, REFUSEE] }
@@ -95,7 +98,7 @@ components:
         prenom: { type: string }
         email: { type: string, format: email }
         telephone: { type: string }
-        motDePasse: { type: string, minLength: 8 }
+        motDePasse: { type: string, minLength: 16, description: "16 caractères minimum, avec une minuscule, une majuscule et un caractère spécial (sinon 400 MOT_DE_PASSE_FAIBLE)" }
         role: { type: string, enum: [CONDUCTEUR, LOUEUR], default: CONDUCTEUR }
     Connexion:
       type: object
@@ -221,9 +224,16 @@ components:
 
     NouvelleReservation:
       type: object
-      required: [placeId, immatriculation, debut, dureeHeures]
+      description: >
+        placeId OU parkingId (un seul des deux). Avec parkingId, le serveur attribue une place libre adaptée au véhicule
+        (borne en priorité pour une voiture électrique, puis la moins chère) ; 409 AUCUNE_PLACE_LIBRE si le parking est
+        complet. choixPlace = true avec placeId : le conducteur a choisi sa place sur le plan, le supplément
+        (reservation.supplementChoixPlace, 1 € par défaut) est ajouté au prix.
+      required: [immatriculation, debut, dureeHeures]
       properties:
         placeId: { type: integer }
+        parkingId: { type: integer }
+        choixPlace: { type: boolean, default: false }
         immatriculation: { type: string }
         debut: { type: string, format: date-time }
         dureeHeures: { type: integer, minimum: 1, maximum: 720 }
@@ -302,15 +312,18 @@ paths:
         '201': { description: Compte créé + jeton, content: { application/json: { schema: { $ref: '#/components/schemas/Authentification' } } } }
         '400': { $ref: '#/components/responses/Invalide' }
         '409': { $ref: '#/components/responses/Conflit' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
   /auth/connexion:
     post:
       tags: [Public]
       summary: Se connecter (message neutre « Identifiants incorrects » en cas d'échec)
+      description: Bloquée 15 minutes après 5 échecs pour un même email, ou 30 pour une même adresse IP.
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Connexion' } } } }
       responses:
         '200': { description: Jeton JWT, content: { application/json: { schema: { $ref: '#/components/schemas/Authentification' } } } }
         '400': { $ref: '#/components/responses/Invalide' }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
   /places/recherche:
     get:
       tags: [Public]
@@ -344,6 +357,80 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ParkingDetail' } } } }
         '404': { $ref: '#/components/responses/Introuvable' }
+  /parkings/recherche:
+    get:
+      tags: [Public]
+      summary: Parkings ayant au moins une place libre et compatible sur le créneau (un résultat par parking)
+      parameters:
+        - { name: debut, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: dureeHeures, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: typeVehicule, in: query, schema: { $ref: '#/components/schemas/TypeVehicule' } }
+        - { name: lat, in: query, schema: { type: number } }
+        - { name: lng, in: query, schema: { type: number } }
+        - { name: rayonKm, in: query, schema: { type: number, default: 5 } }
+        - { name: zone, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Taille' }
+      responses:
+        '200':
+          description: Triés par distance (ou par prix sans position). Le prix est celui de la place attribuée en réservant dans le parking.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  elements:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        parking: { $ref: '#/components/schemas/Parking' }
+                        distanceMetres: { type: integer, nullable: true }
+                        placesLibres: { type: integer }
+                        placeAttribuee: { $ref: '#/components/schemas/Place' }
+                        tarifHoraireCentimes: { type: integer, format: int64 }
+                        prixTotalCentimes: { type: integer, format: int64 }
+                        rechargeDisponible: { type: boolean }
+                  page: { type: integer }
+                  taille: { type: integer }
+                  total: { type: integer }
+        '400': { $ref: '#/components/responses/Invalide' }
+  /parkings/{id}/disponibilite:
+    get:
+      tags: [Public]
+      summary: Plan d'un parking sur un créneau (toutes ses places, libres ou non) et place attribuée sans choix
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { name: debut, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: dureeHeures, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: typeVehicule, in: query, schema: { $ref: '#/components/schemas/TypeVehicule' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parking: { $ref: '#/components/schemas/Parking' }
+                  places:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        numero: { type: string }
+                        typePlace: { $ref: '#/components/schemas/TypePlace' }
+                        tarifHoraireCentimes: { type: integer, format: int64 }
+                        libre: { type: boolean, description: Ouverte et sans réservation sur le créneau }
+                        compatible: { type: boolean, description: Adaptée au type de véhicule }
+                  placesLibres: { type: integer, description: Places libres ET compatibles }
+                  placeAttribuee: { allOf: [ { $ref: '#/components/schemas/Place' } ], nullable: true }
+                  prixTotalCentimes: { type: integer, format: int64, nullable: true }
+                  rechargeDisponible: { type: boolean }
+                  supplementChoixPlaceCentimes: { type: integer, format: int64 }
+        '400': { $ref: '#/components/responses/Invalide' }
+        '404': { $ref: '#/components/responses/Introuvable' }
 
   # ---------------- Conducteur (tout utilisateur connecté) ----------------
   /moi:
@@ -353,6 +440,27 @@ paths:
       responses:
         '200': { description: Profil, content: { application/json: { schema: { $ref: '#/components/schemas/Utilisateur' } } } }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
+  /moi/suppression:
+    post:
+      tags: [Conducteur]
+      summary: Supprimer son compte et toutes ses données (RGPD)
+      description: >
+        Le mot de passe est redemandé. Refusé (422) pour un administrateur, et tant qu'une réservation est en cours
+        ou à venir, comme conducteur ou sur une place de l'utilisateur.
+      security: [ { bearer: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [motDePasse]
+              properties:
+                motDePasse: { type: string }
+      responses:
+        '204': { description: Compte supprimé }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '422': { $ref: '#/components/responses/RegleMetier' }
   /moi/vehicules:
     get:
       tags: [Conducteur]
@@ -435,6 +543,21 @@ paths:
         '404': { $ref: '#/components/responses/Introuvable' }
         '409': { $ref: '#/components/responses/Conflit' }
         '422': { $ref: '#/components/responses/RegleMetier' }
+  /reservations/{id}/confirmation-demo:
+    post:
+      tags: [Conducteur]
+      summary: DÉMO - confirme une réservation EN_ATTENTE sans passer par la banque
+      description: >
+        Uniquement si demo.reservationSansPaiement=true (403 DEMO_DESACTIVEE sinon, toujours en production).
+        Aucun paiement n'est enregistré et le loueur n'est pas crédité.
+      security: [ { bearer: [] } ]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: Réservation CONFIRMEE, content: { application/json: { schema: { $ref: '#/components/schemas/Reservation' } } } }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
   /moi/reservations:
     get:
       tags: [Conducteur]

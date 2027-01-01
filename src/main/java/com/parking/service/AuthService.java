@@ -6,6 +6,7 @@ import com.parking.modele.utilisateur.Administrateur;
 import com.parking.modele.utilisateur.Loueur;
 import com.parking.modele.utilisateur.Utilisateur;
 import com.parking.securite.Hacheur;
+import com.parking.securite.RegleMotDePasse;
 
 import java.util.regex.Pattern;
 
@@ -55,6 +56,34 @@ public class AuthService {
         return u;
     }
 
+    /**
+     * Suppression de son propre compte (droit à l'effacement, RGPD) : véhicules, places et réservations partent avec.
+     * Le mot de passe est redemandé ; un administrateur ne peut pas supprimer son compte ainsi.
+     * Refusé tant qu'une réservation est en cours ou à venir (la sienne, ou celle d'un conducteur sur une de ses places) :
+     * la suppression en cascade ferait disparaître sans remboursement des réservations payées.
+     */
+    public void supprimerMonCompte(Utilisateur u, String motDePasse) {
+        if ("ADMIN".equals(u.getRole())) {
+            throw ErreurMetier.regle("SUPPRESSION_IMPOSSIBLE", "Un compte administrateur ne peut pas être supprimé depuis l'application");
+        }
+        Utilisateur enBase = ConnexionBD.avec(conn -> utilisateurDAO.trouverParId(conn, u.getIdUtilisateur()));
+        if (enBase == null || motDePasse == null || !Hacheur.verifier(motDePasse, enBase.getMotDePasseHache())) {
+            throw ErreurMetier.nonAuthentifie("IDENTIFIANTS_INCORRECTS", "Mot de passe incorrect");
+        }
+        ConnexionBD.enTransaction(conn -> {
+            if (utilisateurDAO.aDesReservationsActives(conn, u.getIdUtilisateur())) {
+                throw ErreurMetier.regle("RESERVATIONS_EN_COURS", "Tu as des réservations en cours ou à venir "
+                        + "(comme conducteur ou sur tes places). Annule-les ou attends leur fin avant de supprimer ton compte.");
+            }
+            return utilisateurDAO.supprimer(conn, u.getIdUtilisateur());
+        });
+    }
+
+    /** Email tel qu'il est enregistré (sans espaces, en minuscules) ; chaîne vide si absent. */
+    public static String normaliser(String email) {
+        return email == null ? "" : normaliserEmail(email);
+    }
+
     public Utilisateur trouverParId(int id) {
         return ConnexionBD.avec(conn -> utilisateurDAO.trouverParId(conn, id));
     }
@@ -66,6 +95,11 @@ public class AuthService {
         }
         Utilisateur existant = ConnexionBD.avec(conn -> utilisateurDAO.trouverParEmail(conn, normaliserEmail(email)));
         if (existant == null) {
+            String probleme = RegleMotDePasse.probleme(motDePasse);
+            if (probleme != null) {
+                throw new IllegalStateException("ADMIN_MOT_DE_PASSE refusé (" + probleme.toLowerCase() + ") : "
+                        + RegleMotDePasse.DESCRIPTION + ".");
+            }
             creerCompte("Admin", "Plateforme", email, motDePasse, null, "ADMIN");
         }
     }
@@ -77,8 +111,10 @@ public class AuthService {
         if (email == null || !EMAIL.matcher(email.trim()).matches()) {
             throw ErreurMetier.invalide("EMAIL_INVALIDE", "Adresse email invalide");
         }
-        if (motDePasse == null || motDePasse.length() < 8) {
-            throw ErreurMetier.invalide("MOT_DE_PASSE_TROP_COURT", "Le mot de passe doit contenir au moins 8 caractères");
+        String probleme = RegleMotDePasse.probleme(motDePasse);
+        if (probleme != null) {
+            throw new ErreurMetier(400, "MOT_DE_PASSE_FAIBLE", "Mot de passe trop faible : " + probleme.toLowerCase()
+                    + " (" + RegleMotDePasse.DESCRIPTION + ")", java.util.Map.of("exigence", probleme));
         }
         String emailNormalise = normaliserEmail(email);
         String hache = Hacheur.hacher(motDePasse);

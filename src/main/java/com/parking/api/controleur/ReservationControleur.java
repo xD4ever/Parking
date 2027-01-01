@@ -21,10 +21,13 @@ import static com.parking.api.OutilsHttp.*;
 public class ReservationControleur {
     private final ReservationService reservationService;
     private final Securite securite;
+    /** Démo : confirmer une réservation sans paiement (jamais en production). */
+    private final boolean demoSansPaiement;
 
-    public ReservationControleur(ReservationService reservationService, Securite securite) {
+    public ReservationControleur(ReservationService reservationService, Securite securite, boolean demoSansPaiement) {
         this.reservationService = reservationService;
         this.securite = securite;
+        this.demoSansPaiement = demoSansPaiement;
     }
 
     public void enregistrer(Javalin app, String prefixe) {
@@ -32,17 +35,22 @@ public class ReservationControleur {
         app.get(prefixe + "/reservations/{id}", this::detail);
         app.post(prefixe + "/reservations/{id}/paiement", this::payer);
         app.post(prefixe + "/reservations/{id}/annulation", this::annuler);
+        app.post(prefixe + "/reservations/{id}/confirmation-demo", this::confirmerDemo);
         app.get(prefixe + "/moi/reservations", this::mesReservations);
     }
 
     private void creer(Context ctx) {
         Utilisateur u = securite.connecte(ctx);
         RequetesDto.NouvelleReservation r = corps(ctx, RequetesDto.NouvelleReservation.class);
-        if (r.placeId() == null || r.immatriculation() == null || r.debut() == null || r.dureeHeures() == null) {
-            throw ErreurMetier.invalide("CHAMP_OBLIGATOIRE", "placeId, immatriculation, debut et dureeHeures sont obligatoires");
+        if ((r.placeId() == null) == (r.parkingId() == null) || r.immatriculation() == null || r.debut() == null
+                || r.dureeHeures() == null) {
+            throw ErreurMetier.invalide("CHAMP_OBLIGATOIRE",
+                    "placeId ou parkingId (un seul des deux), immatriculation, debut et dureeHeures sont obligatoires");
         }
-        Reservation res = reservationService.creer(u, r.placeId(), r.immatriculation(),
-                Conversion.versLocal(r.debut()), r.dureeHeures());
+        Reservation res = r.parkingId() != null
+                ? reservationService.creerDansParking(u, r.parkingId(), r.immatriculation(), Conversion.versLocal(r.debut()), r.dureeHeures())
+                : reservationService.creer(u, r.placeId(), r.immatriculation(), Conversion.versLocal(r.debut()), r.dureeHeures(),
+                        Boolean.TRUE.equals(r.choixPlace()));
         ctx.status(201).json(dto(res));
     }
 
@@ -64,6 +72,15 @@ public class ReservationControleur {
                     Map.of("reservation", dto(resultat.reservation())));
         }
         ctx.json(dto(resultat.reservation()));
+    }
+
+    /** POST /reservations/{id}/confirmation-demo : DÉMO, confirme sans passer par la banque (403 si désactivé). */
+    private void confirmerDemo(Context ctx) {
+        Utilisateur u = securite.connecte(ctx);
+        if (!demoSansPaiement) {
+            throw new ErreurMetier(403, "DEMO_DESACTIVEE", "La réservation sans paiement n'est disponible qu'en démonstration", null);
+        }
+        ctx.json(dto(reservationService.confirmerSansPaiement(u, entierChemin(ctx, "id"))));
     }
 
     private void annuler(Context ctx) {

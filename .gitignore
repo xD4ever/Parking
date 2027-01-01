@@ -41,3 +41,4 @@ build/
 ### Docker ###
 .env
 src/.env
+deploy/.env

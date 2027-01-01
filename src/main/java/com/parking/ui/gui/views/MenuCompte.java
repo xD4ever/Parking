@@ -51,7 +51,35 @@ public class MenuCompte extends Carte {
         });
         sortir.setForeground(UITheme.TEXTE_DOUX);
         contenu.ajouter(sortir);
+        if (u != null && !"ADMIN".equals(u.getRole())) {
+            contenu.espace(4);
+            Bouton supprimer = element("Supprimer mon compte", false, () -> supprimerCompte(navigate));
+            supprimer.setForeground(UITheme.ROUGE);
+            contenu.ajouter(supprimer);
+        }
         add(contenu, BorderLayout.NORTH);
+    }
+
+    /** Droit à l'effacement (RGPD) : confirmation par mot de passe, puis suppression de toutes les données. */
+    private void supprimerCompte(Consumer<Screen> navigate) {
+        JPasswordField mdp = new JPasswordField(20);
+        Object[] contenu = {"Ton compte, tes véhicules, tes places et ton historique seront supprimés définitivement.\n"
+                + "Ce n'est possible qu'une fois tes réservations en cours ou à venir terminées ou annulées.\n\n"
+                + "Confirme avec ton mot de passe :", mdp};
+        int choix = JOptionPane.showConfirmDialog(this, contenu, "Supprimer mon compte",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (choix != JOptionPane.OK_OPTION) {
+            return;
+        }
+        try {
+            GareoContext.getInstance().getApi().post("/moi/suppression", java.util.Map.of("motDePasse", new String(mdp.getPassword())));
+        } catch (ApiClient.ErreurApi e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "Supprimer mon compte", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        GareoContext.getInstance().deconnecter();
+        JOptionPane.showMessageDialog(this, "Ton compte a été supprimé.", "Supprimer mon compte", JOptionPane.INFORMATION_MESSAGE);
+        navigate.accept(Screen.HOME);
     }
 
     private static Bouton element(String texte, boolean actif, Runnable action) {

@@ -30,8 +30,8 @@ public final class Champ {
     public static final Predicate<String> EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$").asMatchPredicate();
     /** Numéro français : 06 12 34 56 78, 06.12.34.56.78, +33 6 12 34 56 78... */
     public static final Predicate<String> TELEPHONE = t -> t.replaceAll("[\\s.\\-]", "").matches("^(\\+33|0)[1-9]\\d{8}$");
-    /** Même règle que le serveur (CompteService) après normalisation (« ab 123 cd » -> « AB-123-CD »). */
-    public static final Predicate<String> IMMATRICULATION = t -> t.trim().toUpperCase().replace(' ', '-').matches("^[A-Z0-9-]{4,15}$");
+    /** Plaque française, même règle que le serveur (Immatriculation) : AB-123-CD, ou 123-ABC-45 pour une ancienne plaque. */
+    public static final Predicate<String> IMMATRICULATION = com.parking.modele.utilisateur.Immatriculation::estValide;
     /** Prénom / nom : lettres, espaces, tirets et apostrophes. */
     public static final Predicate<String> NOM = Pattern.compile("^\\p{L}[\\p{L} '\\-]*$").asMatchPredicate();
     /** Date jj/mm/aaaa qui existe vraiment (pas de 31/02). */

@@ -33,7 +33,6 @@ public class Vehicule {
         TypePlace typePlace = place.getTypePlace();
 
         switch (this.typeVehicule) {
-            case NORMALE:
             case THERMIQUE:
                 return typePlace == TypePlace.STANDARD;
             case ELECTRIQUE:

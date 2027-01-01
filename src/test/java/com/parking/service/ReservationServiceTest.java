@@ -54,8 +54,8 @@ class ReservationServiceTest {
 
     @Test
     void testTypesCompatibles() {
-        assertEquals(List.of(TypePlace.STANDARD), Vehicule.typesCompatibles(TypeVehicule.NORMALE), "Normale : places standard uniquement");
-        assertEquals(List.of(TypePlace.STANDARD), Vehicule.typesCompatibles(TypeVehicule.THERMIQUE));
+        assertEquals(List.of(TypePlace.STANDARD), Vehicule.typesCompatibles(TypeVehicule.THERMIQUE),
+                "Thermique : places standard uniquement, jamais une place électrique");
         assertEquals(List.of(TypePlace.STANDARD, TypePlace.ELECTRIQUE), Vehicule.typesCompatibles(TypeVehicule.ELECTRIQUE));
         assertEquals(List.of(TypePlace.CAMION), Vehicule.typesCompatibles(TypeVehicule.CAMION));
     }

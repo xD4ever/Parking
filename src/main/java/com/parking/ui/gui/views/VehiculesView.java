@@ -18,7 +18,7 @@ import java.util.function.Consumer;
  * Sans compte : données de démonstration des maquettes.
  */
 public class VehiculesView extends JPanel implements Router.Rafraichissable {
-    private static final String[] TYPES = {"NORMALE", "THERMIQUE", "ELECTRIQUE", "CAMION"};
+    private static final String[] TYPES = {"THERMIQUE", "ELECTRIQUE", "CAMION"};
 
     /** Un véhicule affiché : immatriculation, marque, modèle, type. */
     private record Vehicule(String immatriculation, String marque, String modele, String type) {
@@ -156,7 +156,7 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
     private JComponent formulaireAjout() {
         Champ.Texte immat = Champ.texte("FR-901-TX", UITheme.CHAMP)
                 .obligatoire("Saisis l'immatriculation")
-                .regle(Champ.IMMATRICULATION, "Immatriculation invalide (ex : AB-123-CD)");
+                .regle(Champ.IMMATRICULATION, "Format AB-123-CD (ou 123-ABC-45)");
         Champ.Texte marque = Champ.texte("Renault", UITheme.CHAMP).obligatoire("Saisis la marque");
         Champ.Texte modele = Champ.texte("Master", UITheme.CHAMP).obligatoire("Saisis le modèle");
         for (Champ.Texte c : new Champ.Texte[]{immat, marque, modele}) {
@@ -182,7 +182,7 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
         p.espace(10);
         p.ajouter(choix);
         p.espace(14);
-        p.ajouter(UITheme.paragraphe("Compatibilité : normale ou thermique → places standard ; électrique → standard ou électrique ; "
+        p.ajouter(UITheme.paragraphe("Compatibilité : thermique → places standard uniquement ; électrique → standard ou électrique ; "
                 + "camion → places camion uniquement.", 15, UITheme.TEXTE_DOUX, 900));
         p.espace(14);
         Bouton enregistrer = new Bouton("Enregistrer le véhicule", Bouton.Style.NOIR).marges(16, 26).taille(16.5f);
@@ -238,8 +238,6 @@ public class VehiculesView extends JPanel implements Router.Rafraichissable {
 
     static String libelleType(String type) {
         switch (type == null ? "" : type) {
-            case "NORMALE":
-                return "Normale";
             case "ELECTRIQUE":
                 return "Électrique";
             case "CAMION":

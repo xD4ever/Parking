@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ApiIntegrationTest {
     private static final ZoneId PARIS = ZoneId.of("Europe/Paris");
     private static final String ADMIN_EMAIL = "admin@test.fr";
-    private static final String ADMIN_MDP = "AdminTest123!";
+    private static final String ADMIN_MDP = "Admin-Test-Secret1!";
 
     private Application app;
     private final HttpClient http = HttpClient.newHttpClient();
@@ -54,7 +54,9 @@ class ApiIntegrationTest {
                 "db.url", url, "db.user", user, "db.password", mdp,
                 "app.port", "0", "banque.mode", "ACCEPTER", "demo.donnees", "false",
                 "admin.email", ADMIN_EMAIL, "admin.motDePasse", ADMIN_MDP,
-                "jwt.secret", "secret-de-test-suffisamment-long-pour-hmac-256"));
+                "jwt.secret", "secret-de-test-suffisamment-long-pour-hmac-256"))
+                // tous les tests viennent de la même adresse : seules les limites par email restent basses
+                .avec(Map.of("securite.connexion.maxParIp", "1000", "securite.inscription.maxParIp", "1000"));
 
         // Repart d'une base vide
         ConnexionBD.initialiser(config);
@@ -78,7 +80,7 @@ class ApiIntegrationTest {
     void inscriptionConnexionEtMessageNeutre() throws Exception {
         String email = "conducteur" + compteur.incrementAndGet() + "@test.fr";
         Reponse insc = appel("POST", "/auth/inscription", null, Map.of(
-                "nom", "Zouch", "prenom", "Malek", "email", email, "telephone", "0612345678", "motDePasse", "motdepasse1"));
+                "nom", "Zouch", "prenom", "Malek", "email", email, "telephone", "0612345678", "motDePasse", "Motdepasse-test1!"));
         assertEquals(201, insc.statut);
         assertNotNull(insc.json.get("token").asText());
         assertEquals("CONDUCTEUR", insc.json.at("/utilisateur/role").asText());
@@ -86,7 +88,7 @@ class ApiIntegrationTest {
 
         // Email déjà pris
         assertEquals(409, appel("POST", "/auth/inscription", null, Map.of(
-                "nom", "X", "prenom", "Y", "email", email, "motDePasse", "motdepasse1")).statut);
+                "nom", "X", "prenom", "Y", "email", email, "motDePasse", "Motdepasse-test1!")).statut);
 
         // Mauvais mot de passe et email inconnu : même réponse neutre
         Reponse faux = appel("POST", "/auth/connexion", null, Map.of("email", email, "motDePasse", "mauvais!!"));
@@ -97,7 +99,7 @@ class ApiIntegrationTest {
         assertEquals(faux.json.toString(), inconnu.json.toString());
 
         // /moi avec et sans jeton
-        String jeton = connexion(email, "motdepasse1");
+        String jeton = connexion(email, "Motdepasse-test1!");
         assertEquals(email, appel("GET", "/moi", jeton, null).json.get("email").asText());
         assertEquals(401, appel("GET", "/moi", null, null).statut);
         assertEquals(401, appel("GET", "/moi", "jeton-bidon", null).statut);
@@ -106,13 +108,186 @@ class ApiIntegrationTest {
     @Test
     void inscriptionAdminInterditeEtControleDesRoles() throws Exception {
         assertEquals(400, appel("POST", "/auth/inscription", null, Map.of(
-                "nom", "X", "prenom", "Y", "email", "pirate@test.fr", "motDePasse", "motdepasse1", "role", "ADMIN")).statut);
+                "nom", "X", "prenom", "Y", "email", "pirate@test.fr", "motDePasse", "Motdepasse-test1!", "role", "ADMIN")).statut);
 
         String conducteur = nouveauCompte("CONDUCTEUR");
         Reponse r = appel("GET", "/admin/places?aValider=true", conducteur, null);
         assertEquals(403, r.statut);
         assertEquals("ACCES_INTERDIT", r.json.get("code").asText());
         assertEquals(200, appel("GET", "/admin/places?aValider=true", jetonAdmin, null).statut);
+    }
+
+    /** Un parking de 3 places : 2 standard (2,00 € et 1,50 €/h) et 1 électrique ; renvoie [idParking, idStd2€, idStd150, idElec]. */
+    private int[] parkingTroisPlaces(String loueur, double lat) throws Exception {
+        int std = placeValidee(loueur, "STANDARD", 200, lat);
+        int idParking = appel("GET", "/places/" + std, null, null).json.at("/place/parking/id").asInt();
+        int moinsChere = placeDansParking(loueur, idParking, "STANDARD", 150);
+        int elec = placeDansParking(loueur, idParking, "ELECTRIQUE", 250);
+        return new int[]{idParking, std, moinsChere, elec};
+    }
+
+    private int placeDansParking(String loueur, int idParking, String type, long tarif) throws Exception {
+        Reponse p = appel("POST", "/loueur/places", loueur, Map.of("numero", "P" + compteur.incrementAndGet(),
+                "typePlace", type, "tarifHoraireCentimes", tarif, "parkingId", idParking));
+        assertEquals(201, p.statut, p.json.toString());
+        int id = p.json.get("id").asInt();
+        appel("POST", "/admin/places/" + id + "/validation", jetonAdmin, Map.of("decision", "VALIDEE"));
+        ajouterDisponibilite(loueur, id);
+        return id;
+    }
+
+    private Reponse reserverDansParking(String jeton, int idParking, String immat, String debut, int heures) throws Exception {
+        return appel("POST", "/reservations", jeton, Map.of(
+                "parkingId", idParking, "immatriculation", immat, "debut", debut, "dureeHeures", heures));
+    }
+
+    @Test
+    void rechercheParParkingEtPlaceAttribuee() throws Exception {
+        double lat = 22.0;
+        String loueur = nouveauCompte("LOUEUR");
+        int[] pk = parkingTroisPlaces(loueur, lat);
+        String debut = demainA(11);
+
+        // un seul résultat pour le parking, avec ses places libres compatibles
+        Reponse r = appel("GET", "/parkings/recherche?debut=" + enc(debut) + "&dureeHeures=2&typeVehicule=THERMIQUE"
+                + "&lat=" + lat + "&lng=" + lat + "&rayonKm=1", null, null);
+        assertEquals(200, r.statut);
+        assertEquals(1, r.json.get("total").asInt(), r.json.toString());
+        JsonNode res = r.json.get("elements").get(0);
+        assertEquals(pk[0], res.at("/parking/id").asInt());
+        assertEquals(2, res.get("placesLibres").asInt(), "Thermique : les 2 places standard");
+        assertEquals(pk[2], res.at("/placeAttribuee/id").asInt(), "La moins chère est attribuée");
+        assertEquals(300, res.get("prixTotalCentimes").asLong());
+        // une voiture électrique se voit proposer la place avec borne
+        JsonNode elec = appel("GET", "/parkings/recherche?debut=" + enc(debut) + "&dureeHeures=2&typeVehicule=ELECTRIQUE"
+                + "&lat=" + lat + "&lng=" + lat + "&rayonKm=1", null, null).json.get("elements").get(0);
+        assertEquals(3, elec.get("placesLibres").asInt());
+        assertEquals(pk[3], elec.at("/placeAttribuee/id").asInt());
+        assertTrue(elec.get("rechargeDisponible").asBoolean());
+
+        // plan du parking
+        Reponse plan = appel("GET", "/parkings/" + pk[0] + "/disponibilite?debut=" + enc(debut) + "&dureeHeures=2&typeVehicule=THERMIQUE", null, null);
+        assertEquals(200, plan.statut);
+        assertEquals(3, plan.json.get("places").size());
+        assertEquals(2, plan.json.get("placesLibres").asInt());
+        assertEquals(100, plan.json.get("supplementChoixPlaceCentimes").asLong());
+
+        // réserver dans le parking : la place est attribuée par le serveur, puis la suivante, puis complet
+        String c1 = nouveauCompte("CONDUCTEUR");
+        Reponse a = reserverDansParking(c1, pk[0], vehicule(c1, "THERMIQUE"), debut, 2);
+        assertEquals(201, a.statut, a.json.toString());
+        assertEquals(pk[2], a.json.at("/place/id").asInt());
+        assertEquals(300, a.json.get("prixTotalCentimes").asLong());
+        String c2 = nouveauCompte("CONDUCTEUR");
+        Reponse b = reserverDansParking(c2, pk[0], vehicule(c2, "THERMIQUE"), debut, 2);
+        assertEquals(201, b.statut);
+        assertEquals(pk[1], b.json.at("/place/id").asInt());
+        String c3 = nouveauCompte("CONDUCTEUR");
+        Reponse complet = reserverDansParking(c3, pk[0], vehicule(c3, "THERMIQUE"), debut, 2);
+        assertEquals(409, complet.statut);
+        assertEquals("AUCUNE_PLACE_LIBRE", complet.json.get("code").asText());
+        // la place électrique reste libre pour une voiture électrique
+        assertEquals(1, appel("GET", "/parkings/" + pk[0] + "/disponibilite?debut=" + enc(debut)
+                + "&dureeHeures=2&typeVehicule=ELECTRIQUE", null, null).json.get("placesLibres").asInt());
+
+        // placeId et parkingId ensemble : refusé
+        assertEquals(400, appel("POST", "/reservations", c3, Map.of("placeId", pk[3], "parkingId", pk[0],
+                "immatriculation", "AB-123-CD", "debut", debut, "dureeHeures", 2)).statut);
+    }
+
+    @Test
+    void choisirSaPlaceAjouteLeSupplement() throws Exception {
+        String loueur = nouveauCompte("LOUEUR");
+        int[] pk = parkingTroisPlaces(loueur, 23.0);
+        String c = nouveauCompte("CONDUCTEUR");
+        Reponse r = appel("POST", "/reservations", c, Map.of("placeId", pk[1], "immatriculation", vehicule(c, "THERMIQUE"),
+                "debut", demainA(15), "dureeHeures", 2, "choixPlace", true));
+        assertEquals(201, r.statut, r.json.toString());
+        assertEquals(pk[1], r.json.at("/place/id").asInt());
+        assertEquals(2 * 200 + 100, r.json.get("prixTotalCentimes").asLong(), "2 h à 2,00 € + 1,00 € pour le choix de la place");
+    }
+
+    @Test
+    void confirmationDemoSansPaiement() throws Exception {
+        String loueur = nouveauCompte("LOUEUR");
+        int place = placeValidee(loueur, "STANDARD", 250, 21.0);
+        String c = nouveauCompte("CONDUCTEUR");
+        int idRes = reserver(c, place, vehicule(c, "THERMIQUE"), demainA(9), 3).json.get("id").asInt();
+
+        // un autre conducteur ne peut pas confirmer cette réservation
+        assertEquals(404, appel("POST", "/reservations/" + idRes + "/confirmation-demo", nouveauCompte("CONDUCTEUR"), null).statut);
+        assertEquals(401, appel("POST", "/reservations/" + idRes + "/confirmation-demo", null, null).statut);
+
+        Reponse r = appel("POST", "/reservations/" + idRes + "/confirmation-demo", c, null);
+        assertEquals(200, r.statut);
+        assertEquals("CONFIRMEE", r.json.get("statut").asText());
+        assertTrue(r.json.get("paiement").isNull(), "Aucun paiement enregistré en démo");
+        assertEquals(0, appel("GET", "/loueur/revenus", loueur, null).json.get("totalCentimes").asLong(),
+                "Le loueur n'est pas crédité : aucun argent n'a circulé");
+        // déjà confirmée
+        assertEquals(409, appel("POST", "/reservations/" + idRes + "/confirmation-demo", c, null).statut);
+        // la place est bien prise sur ce créneau pour les autres conducteurs
+        String autre = nouveauCompte("CONDUCTEUR");
+        assertEquals(409, reserver(autre, place, vehicule(autre, "THERMIQUE"), demainA(10), 1).statut);
+    }
+
+    @Test
+    void motDePasseFaibleRefuse() throws Exception {
+        String[] faibles = {
+                "Court-1!",                 // moins de 16 caractères
+                "tout-en-minuscules-1!",    // pas de majuscule
+                "TOUT-EN-MAJUSCULES-1!",    // pas de minuscule
+                "SansCaractereSpecial1"};   // pas de caractère spécial
+        for (String mdp : faibles) {
+            Reponse r = appel("POST", "/auth/inscription", null, Map.of("nom", "F", "prenom", "M",
+                    "email", "faible" + compteur.incrementAndGet() + "@test.fr", "motDePasse", mdp));
+            assertEquals(400, r.statut, mdp);
+            assertEquals("MOT_DE_PASSE_FAIBLE", r.json.get("code").asText(), mdp);
+        }
+        Reponse ok = appel("POST", "/auth/inscription", null, Map.of("nom", "F", "prenom", "M",
+                "email", "fort" + compteur.incrementAndGet() + "@test.fr", "motDePasse", "Un-Mot-De-Passe-Solide"));
+        assertEquals(201, ok.statut);
+    }
+
+    @Test
+    void connexionBloqueeApresCinqEchecs() throws Exception {
+        String email = "brute" + compteur.incrementAndGet() + "@test.fr";
+        appel("POST", "/auth/inscription", null, Map.of("nom", "B", "prenom", "F", "email", email, "motDePasse", "Motdepasse-test1!"));
+        for (int i = 0; i < 5; i++) {
+            assertEquals(401, appel("POST", "/auth/connexion", null, Map.of("email", email, "motDePasse", "mauvais!!")).statut);
+        }
+        // même le bon mot de passe est refusé pendant le blocage, et l'email est normalisé (majuscules, espaces)
+        Reponse bloque = appel("POST", "/auth/connexion", null, Map.of("email", " " + email.toUpperCase(), "motDePasse", "Motdepasse-test1!"));
+        assertEquals(429, bloque.statut);
+        assertEquals("TROP_DE_TENTATIVES", bloque.json.get("code").asText());
+        // un autre compte n'est pas touché
+        String autre = "brute" + compteur.incrementAndGet() + "@test.fr";
+        appel("POST", "/auth/inscription", null, Map.of("nom", "B", "prenom", "F", "email", autre, "motDePasse", "Motdepasse-test1!"));
+        assertEquals(200, appel("POST", "/auth/connexion", null, Map.of("email", autre, "motDePasse", "Motdepasse-test1!")).statut);
+    }
+
+    @Test
+    void suppressionDeSonPropreCompte() throws Exception {
+        String email = "efface" + compteur.incrementAndGet() + "@test.fr";
+        String jeton = appel("POST", "/auth/inscription", null, Map.of(
+                "nom", "E", "prenom", "F", "email", email, "motDePasse", "Motdepasse-test1!")).json.get("token").asText();
+
+        // refusée avec une réservation à venir
+        String loueur = nouveauCompte("LOUEUR");
+        int place = placeValidee(loueur, "STANDARD", 200, 19.0);
+        int idRes = reserver(jeton, place, vehicule(jeton, "THERMIQUE"), demainA(10), 1).json.get("id").asInt();
+        assertEquals(422, appel("POST", "/moi/suppression", jeton, Map.of("motDePasse", "Motdepasse-test1!")).statut);
+        // le loueur non plus : un conducteur a réservé sa place
+        assertEquals(422, appel("POST", "/moi/suppression", loueur, Map.of("motDePasse", "Motdepasse-test1!")).statut);
+        appel("POST", "/reservations/" + idRes + "/annulation", jeton, null);
+
+        assertEquals(401, appel("POST", "/moi/suppression", jeton, Map.of("motDePasse", "mauvais!!")).statut);
+        assertEquals(401, appel("POST", "/moi/suppression", null, Map.of("motDePasse", "Motdepasse-test1!")).statut);
+        assertEquals(422, appel("POST", "/moi/suppression", jetonAdmin, Map.of("motDePasse", ADMIN_MDP)).statut);
+
+        assertEquals(204, appel("POST", "/moi/suppression", jeton, Map.of("motDePasse", "Motdepasse-test1!")).statut);
+        assertEquals(401, appel("POST", "/auth/connexion", null, Map.of("email", email, "motDePasse", "Motdepasse-test1!")).statut);
+        assertEquals(401, appel("GET", "/moi", jeton, null).statut);
     }
 
     // ======================= Recherche =======================
@@ -125,7 +300,6 @@ class ApiIntegrationTest {
         int electrique = placeValidee(loueur, "ELECTRIQUE", 250, lat);
         int camion = placeValidee(loueur, "CAMION", 400, lat);
 
-        assertEquals(Set.of(standard), idsTrouves("NORMALE", lat));
         assertEquals(Set.of(standard), idsTrouves("THERMIQUE", lat));
         assertEquals(Set.of(standard, electrique), idsTrouves("ELECTRIQUE", lat));
         assertEquals(Set.of(camion), idsTrouves("CAMION", lat));
@@ -250,9 +424,13 @@ class ApiIntegrationTest {
         int electrique = placeValidee(loueur, "ELECTRIQUE", 300, 16.0);
         String c = nouveauCompte("CONDUCTEUR");
 
+        // une voiture thermique ne peut pas occuper une place électrique...
         Reponse r = reserver(c, electrique, vehicule(c, "THERMIQUE"), demainA(10), 2);
         assertEquals(422, r.statut);
         assertEquals("VEHICULE_INCOMPATIBLE", r.json.get("code").asText());
+        // ... mais une voiture électrique peut occuper une place standard
+        int standard = placeValidee(loueur, "STANDARD", 200, 16.0);
+        assertEquals(201, reserver(c, standard, vehicule(c, "ELECTRIQUE"), demainA(10), 2).statut);
 
         // Les disponibilités ouvertes durent 30 jours : dans 60 jours la place est fermée
         String loin = OffsetDateTime.now(PARIS).plusDays(60).withHour(10).withMinute(0).withSecond(0).withNano(0).toString();
@@ -350,12 +528,27 @@ class ApiIntegrationTest {
         String c = nouveauCompte("CONDUCTEUR");
         String immat = vehicule(c, "ELECTRIQUE");
         assertEquals(1, appel("GET", "/moi/vehicules", c, null).json.size());
-        vehicule(c, "NORMALE"); // type accepté par l'API et par la contrainte CHECK de la base
+        vehicule(c, "THERMIQUE");
         assertEquals(2, appel("GET", "/moi/vehicules", c, null).json.size());
+        // NORMALE n'existe plus : une voiture « normale » est thermique
+        assertEquals(400, appel("POST", "/moi/vehicules", c, Map.of(
+                "immatriculation", "NO-123-RM", "marque", "R", "modele", "Z", "typeVehicule", "NORMALE")).statut);
         assertEquals(409, appel("POST", "/moi/vehicules", c, Map.of(
                 "immatriculation", immat, "marque", "R", "modele", "Z", "typeVehicule", "ELECTRIQUE")).statut);
         assertEquals(400, appel("POST", "/moi/vehicules", c, Map.of(
                 "immatriculation", "ZZ-999-ZZ", "marque", "R", "modele", "Z", "typeVehicule", "AVION")).statut);
+        // plaque hors format français : refusée par l'API même si l'interface est contournée
+        for (String fausse : new String[]{"AAAA", "1234", "TEST-123", "AB-000-CD", "IO-123-UU"}) {
+            Reponse r = appel("POST", "/moi/vehicules", c, Map.of(
+                    "immatriculation", fausse, "marque", "R", "modele", "Z", "typeVehicule", "ELECTRIQUE"));
+            assertEquals(400, r.statut, fausse);
+            assertEquals("IMMATRICULATION_INVALIDE", r.json.get("code").asText());
+        }
+        // saisie tolérante, enregistrée sous la forme officielle
+        Reponse souple = appel("POST", "/moi/vehicules", c, Map.of(
+                "immatriculation", " fr 901 tx ", "marque", "R", "modele", "Z", "typeVehicule", "ELECTRIQUE"));
+        assertEquals(201, souple.statut);
+        assertEquals("FR-901-TX", souple.json.get("immatriculation").asText());
         assertEquals(204, appel("DELETE", "/moi/vehicules/" + immat, c, null).statut);
         assertEquals(400, appel("GET", "/places/recherche?debut=hier&dureeHeures=2", null, null).statut);
         Reponse inconnue = appel("GET", "/route/inexistante", null, null);
@@ -389,13 +582,18 @@ class ApiIntegrationTest {
     private String nouveauCompte(String role) throws Exception {
         String email = role.toLowerCase() + compteur.incrementAndGet() + "-" + UUID.randomUUID() + "@test.fr";
         Reponse r = appel("POST", "/auth/inscription", null, Map.of(
-                "nom", "Test", "prenom", role, "email", email, "motDePasse", "motdepasse1", "role", role));
+                "nom", "Test", "prenom", role, "email", email, "motDePasse", "Motdepasse-test1!", "role", role));
         assertEquals(201, r.statut, r.json.toString());
         return r.json.get("token").asText();
     }
 
     private String vehicule(String jeton, String type) throws Exception {
-        String immat = "T" + compteur.incrementAndGet() + "-" + (100 + new Random().nextInt(899));
+        // plaque SIV valide et unique dans la base de test : AB-123-CD
+        String lettres = "ABCDEFGHJKLMNPQRSTVWXYZ";
+        Random alea = new Random();
+        String immat = "" + lettres.charAt(alea.nextInt(23)) + lettres.charAt(alea.nextInt(23))
+                + "-" + String.format("%03d", compteur.incrementAndGet() % 999 + 1)
+                + "-" + lettres.charAt(alea.nextInt(23)) + lettres.charAt(alea.nextInt(23));
         Reponse r = appel("POST", "/moi/vehicules", jeton, Map.of(
                 "immatriculation", immat, "marque", "Marque", "modele", "Modele", "typeVehicule", type));
         assertEquals(201, r.statut, r.json.toString());

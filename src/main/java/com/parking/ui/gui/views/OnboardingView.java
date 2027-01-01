@@ -23,8 +23,8 @@ import java.util.function.Consumer;
  *  6. appel à l'action final.
  */
 public class OnboardingView extends JPanel {
-    private static final String[] TYPES = {"Voiture normale", "Voiture thermique", "Voiture électrique", "Camion"};
-    private static final String[] CODES_TYPES = {"NORMALE", "THERMIQUE", "ELECTRIQUE", "CAMION"};
+    private static final String[] TYPES = {"Voiture thermique", "Voiture électrique", "Camion"};
+    private static final String[] CODES_TYPES = {"THERMIQUE", "ELECTRIQUE", "CAMION"};
     private static final double[] TARIFS = {1.50, 1.80, 2.50};
 
     private final Consumer<Screen> navigate;
@@ -205,7 +205,7 @@ public class OnboardingView extends JPanel {
     private JComponent sectionAtouts() {
         return UITheme.grille(4, 16,
                 atout(Icones.voiture(22, UITheme.LIME), "Places compatibles",
-                        "Normale, thermique, électrique ou camion : tu ne vois que les places faites pour ton véhicule."),
+                        "Thermique, électrique ou camion : tu ne vois que les places faites pour ton véhicule."),
                 atout(Icones.cadenas(22, UITheme.LIME), "Zéro double réservation",
                         "Ta place est verrouillée pendant le paiement : personne ne peut te la prendre."),
                 atout(Icones.eclair(22, UITheme.LIME), "Recharge électrique",
